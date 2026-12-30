@@ -1,0 +1,216 @@
+"""The calculation behind Blattwerk. No Home Assistant in here, times are unix seconds.
+
+A sensor delivers a raw value. For every pot it is translated to the pot's own scale:
+100 % is freshly watered and drained, 0 % is dry.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from math import isfinite
+
+HOUR = 3600
+DAY = 24 * HOUR
+
+# Watering types: thirsty below this percentage (None: cannot be measured),
+# and the days between waterings for plants without a sensor.
+WATERING: dict[str, tuple[int | None, int]] = {
+    "dry_out": (10, 14),
+    "dry_well": (30, 10),
+    "light": (50, 7),
+    "moist": (65, 4),
+    "calendar": (None, 8),
+}
+
+THIRSTY_AFTER = 6 * HOUR
+# Has to be this much above the threshold again, so that noise does not flicker.
+THIRSTY_CLEAR = 5
+SILENT_AFTER = DAY
+MUTE_FOR = DAY
+
+CALIBRATE_FOR = 6 * HOUR
+CALIBRATE_LATEST = DAY
+# The smallest usable distance between dry and wet, in raw points.
+MIN_SPAN = 10
+
+# In the air the raw value drops to almost nothing from one reading to the next.
+PULLED_BELOW = 5
+PULLED_FROM = 10
+PULLED_CLEAR = 8
+
+PLATEAU_BELOW = 40
+PLATEAU_FALL = 1
+PLATEAU_TIME = 3 * DAY
+PLATEAU_MIN_SAMPLES = 3
+
+SAMPLE_EVERY = HOUR
+SAMPLE_KEEP = 35 * DAY
+
+
+@dataclass
+class Pot:
+    """What Blattwerk knows about one pot with a sensor. Stored as it is."""
+
+    # The last valid reading. A new pot starts with the time it was created.
+    last_seen: float
+    last_raw: float | None = None
+    # The highest reading of about the last hour.
+    peak_ts: float = 0
+    peak_raw: float = 0
+    pulled: bool = False
+    # The scale in raw values. `wet` is None until the pot is calibrated.
+    wet: float | None = None
+    dry: float = 0
+    calibrating_since: float | None = None
+    calibration_failed: bool = False
+    below_since: float | None = None
+    thirsty: bool = False
+    muted_until: float = 0
+    # One [time, raw] per hour.
+    samples: list[list[float]] = field(default_factory=list)
+
+
+def _scaled(pot: Pot, raw: float) -> float:
+    """Translate a raw value to the pot's scale, may leave 0 to 100."""
+    assert pot.wet is not None
+    return (raw - pot.dry) / (pot.wet - pot.dry) * 100
+
+
+def _clamped(pot: Pot, raw: float) -> float:
+    return min(100.0, max(0.0, _scaled(pot, raw)))
+
+
+def percent(pot: Pot) -> float | None:
+    """Return the moisture of the pot, or None while it is not known."""
+    if pot.wet is None or pot.last_raw is None or pot.pulled:
+        return None
+    return _clamped(pot, pot.last_raw)
+
+
+def history(pot: Pot) -> list[list[float]]:
+    """Return the stored samples in percent."""
+    if pot.wet is None:
+        return []
+    return [[ts, round(_clamped(pot, raw), 1)] for ts, raw in pot.samples]
+
+
+def trouble(pot: Pot, now: float) -> str | None:
+    """Return what is wrong with the sensor."""
+    if now - pot.last_seen > SILENT_AFTER:
+        return "silent"
+    return "pulled" if pot.pulled else None
+
+
+def pot_state(pot: Pot, now: float) -> str:
+    """Return learning, good, thirsty or check. Trouble always wins."""
+    if trouble(pot, now):
+        return "check"
+    if pot.wet is None:
+        return "learning"
+    return "thirsty" if pot.thirsty and now >= pot.muted_until else "good"
+
+
+def start_calibration(pot: Pot, now: float) -> None:
+    """The plant was just watered well. In six hours the reading is 100 %."""
+    pot.calibrating_since = now
+    pot.calibration_failed = False
+
+
+def mute(pot: Pot, now: float) -> None:
+    """The plant was watered: do not ask again for a day."""
+    pot.muted_until = now + MUTE_FOR
+
+
+def threshold_changed(pot: Pot, threshold: float) -> None:
+    """Apply a new threshold to what is known already."""
+    value = percent(pot)
+    if value is not None and value >= threshold:
+        pot.thirsty = False
+        pot.below_since = None
+
+
+def add_sample(pot: Pot, threshold: float, ts: float, raw: float) -> None:
+    """Take in one reading."""
+    if not isfinite(raw) or (pot.last_raw is not None and ts <= pot.last_seen):
+        return
+    if ts - pot.last_seen > SILENT_AFTER:
+        pot.below_since = None
+    if ts - pot.peak_ts >= HOUR or raw >= pot.peak_raw:
+        pot.peak_ts = ts
+        pot.peak_raw = raw if pot.last_raw is None else max(raw, pot.last_raw)
+    pot.last_seen = ts
+    pot.last_raw = raw
+
+    if pot.pulled:
+        pot.pulled = raw < PULLED_CLEAR
+    elif raw <= PULLED_BELOW and pot.peak_raw >= PULLED_FROM:
+        pot.pulled = True
+    if pot.pulled:
+        pot.below_since = None
+        pot.thirsty = False
+        return
+
+    if pot.calibrating_since is not None:
+        _calibrate(pot, ts, raw)
+    if not pot.samples or ts - pot.samples[-1][0] >= SAMPLE_EVERY * 0.95:
+        pot.samples.append([ts, raw])
+        while pot.samples[0][0] < ts - SAMPLE_KEEP:
+            pot.samples.pop(0)
+        if pot.wet is not None:
+            _find_plateau(pot, ts)
+    if pot.wet is None:
+        return
+
+    value = _clamped(pot, raw)
+    if value >= threshold:
+        pot.below_since = None
+        if value >= min(threshold + THIRSTY_CLEAR, 100):
+            pot.thirsty = False
+    elif pot.below_since is None:
+        pot.below_since = ts
+    elif ts - pot.below_since >= THIRSTY_AFTER:
+        pot.thirsty = True
+
+
+def _calibrate(pot: Pot, ts: float, raw: float) -> None:
+    """Set the upper end once the water has drained."""
+    assert pot.calibrating_since is not None
+    waited = ts - pot.calibrating_since
+    if waited < CALIBRATE_FOR:
+        return
+    pot.calibrating_since = None
+    if waited > CALIBRATE_LATEST or raw - pot.dry < MIN_SPAN:
+        pot.calibration_failed = True
+    else:
+        pot.wet = raw
+
+
+def _find_plateau(pot: Pot, now: float) -> None:
+    """Dry soil still reads more than air. When nothing falls any more, it is dry."""
+    assert pot.wet is not None
+
+    def day_mean(end: float) -> float | None:
+        values = [raw for ts, raw in pot.samples if end - DAY < ts <= end]
+        if len(values) < PLATEAU_MIN_SAMPLES:
+            return None
+        return sum(values) / len(values)
+
+    after, before = day_mean(now), day_mean(now - PLATEAU_TIME)
+    if after is None or before is None or pot.wet - after < MIN_SPAN:
+        return
+    if (
+        _scaled(pot, after) < PLATEAU_BELOW
+        and abs(_scaled(pot, before) - _scaled(pot, after)) < PLATEAU_FALL
+    ):
+        pot.dry = after
+
+
+def calendar_due(last: date, interval: int) -> date:
+    """Return the day of the next watering for a plant without a sensor."""
+    return last + timedelta(days=interval)
+
+
+def calendar_state(last: date | None, interval: int, today: date) -> str:
+    """Return good or thirsty for a plant without a sensor."""
+    return "good" if last and today < calendar_due(last, interval) else "thirsty"

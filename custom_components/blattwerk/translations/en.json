@@ -1,0 +1,23 @@
+{
+  "title": "Blattwerk",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Blattwerk",
+        "description": "Tells you for every plant when it needs water. Afterwards you find Blattwerk in the sidebar, where you add your plants."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "needs_water": { "name": "Needs water" } },
+    "button": { "watered": { "name": "Watered" } },
+    "sensor": {
+      "moisture": { "name": "Moisture" },
+      "next_watering": { "name": "Next watering" },
+      "state": {
+        "name": "State",
+        "state": { "check": "Check sensor", "good": "Good", "learning": "Learning", "thirsty": "Water now" }
+      }
+    }
+  }
+}

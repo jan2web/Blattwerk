@@ -1,0 +1,23 @@
+{
+  "title": "Blattwerk",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Blattwerk",
+        "description": "Sagt dir für jede Pflanze, wann sie Wasser braucht. Danach steht Blattwerk in der Seitenleiste, dort legst du deine Pflanzen an."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "needs_water": { "name": "Braucht Wasser" } },
+    "button": { "watered": { "name": "Gegossen" } },
+    "sensor": {
+      "moisture": { "name": "Feuchte" },
+      "next_watering": { "name": "Nächstes Gießen" },
+      "state": {
+        "name": "Zustand",
+        "state": { "check": "Sensor prüfen", "good": "Gut", "learning": "Lernt noch", "thirsty": "Jetzt gießen" }
+      }
+    }
+  }
+}

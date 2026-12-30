@@ -1,0 +1,21 @@
+# Legt zu jeder Versionsmarke eine Veröffentlichung an, deren Nummer Home Assistant dann anzeigt.
+# Marken mit Bindestrich (z. B. v0.1.0-beta.1) werden Vorabversionen: Die bekommt nur, wer sie eingeschaltet hat.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          art=()
+          case "$TAG" in *-*) art=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag "${art[@]}" --title "$TAG" --notes "$(printf '%s' "$MESSAGE" | grep -v '^Co-Authored-By')"

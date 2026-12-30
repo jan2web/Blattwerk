@@ -1,0 +1,10 @@
+{
+  "entity": {
+    "binary_sensor": { "needs_water": { "default": "mdi:water-check", "state": { "on": "mdi:watering-can" } } },
+    "button": { "watered": { "default": "mdi:watering-can" } },
+    "sensor": {
+      "next_watering": { "default": "mdi:calendar" },
+      "state": { "default": "mdi:sprout", "state": { "check": "mdi:alert-circle-outline", "thirsty": "mdi:watering-can" } }
+    }
+  }
+}
