@@ -36,14 +36,14 @@ Berechnet für Deutschland, ein übliches Fenster und den Platz genau davor. Bä
 
 ## Die Liste
 
-| Pflanze | Botanisch | Bester Platz | Gießen, wenn die Erde … | Wärme | Tiere | Nachlesen |
-|---|---|---|---|---|---|---|
+| Pflanze | Bester Platz | Gießen, wenn die Erde … | Wärme | Tiere | Nachlesen |
+|---|---|---|---|---|---|
 """,
         "light": {
-            "sun": "**Viel Sonne:** direkt am Süd-, Ost- oder Westfenster",
-            "bright": "**Hell:** am Ost- oder Westfenster, oder 1 m hinter dem Südfenster",
-            "half": "**Etwas Schatten:** am Nordfenster, oder 1 bis 2 m hinter einem hellen Fenster",
-            "shade": "**Wenig Licht:** ab 2 m hinter einem hellen Fenster, oder am Nordfenster",
+            "sun": "**Viel Sonne**<br>direkt am Süd-, Ost- oder Westfenster",
+            "bright": "**Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster",
+            "half": "**Etwas Schatten**<br>am Nordfenster, oder 1 bis 2 m hinter einem hellen Fenster",
+            "shade": "**Wenig Licht**<br>ab 2 m hinter einem hellen Fenster, oder am Nordfenster",
         },
         "water": {
             "dry_out": "ganz trocken ist",
@@ -52,7 +52,7 @@ Berechnet für Deutschland, ein übliches Fenster und den Platz genau davor. Bä
             "moist": "noch gut feucht ist",
             "calendar": "– (nach Kalender)",
         },
-        "warmth": "{} bis {} °C, nie unter {} °C",
+        "warmth": "{}–{} °C<br>nie unter {} °C",
         "pets": {"toxic": "giftig", "safe": "ungiftig", None: "?"},
         "page": "Pflanze",
         "genus": "Gattung",
@@ -85,14 +85,14 @@ Calculated for Germany, a common window and the place straight in front of it. I
 
 ## The list
 
-| Plant | Botanical | Best place | Water when the soil … | Warmth | Pets | Read on |
-|---|---|---|---|---|---|---|
+| Plant | Best place | Water when the soil … | Warmth | Pets | Read on |
+|---|---|---|---|---|---|
 """,
         "light": {
-            "sun": "**Full sun:** right at a south, east or west window",
-            "bright": "**Bright:** at an east or west window, or 1 m behind a south window",
-            "half": "**Some shade:** at a north window, or 1 to 2 m behind a bright window",
-            "shade": "**Little light:** from 2 m behind a bright window, or at a north window",
+            "sun": "**Full sun**<br>right at a south, east or west window",
+            "bright": "**Bright**<br>at an east or west window, or 1 m behind a south window",
+            "half": "**Some shade**<br>at a north window, or 1 to 2 m behind a bright window",
+            "shade": "**Little light**<br>from 2 m behind a bright window, or at a north window",
         },
         "water": {
             "dry_out": "is dry all through",
@@ -101,7 +101,7 @@ Calculated for Germany, a common window and the place straight in front of it. I
             "moist": "is still quite moist",
             "calendar": "– (by calendar)",
         },
-        "warmth": "{} to {} °C, never below {} °C",
+        "warmth": "{}–{} °C<br>never below {} °C",
         "pets": {"toxic": "toxic", "safe": "non-toxic", None: "?"},
         "page": "Plant",
         "genus": "Genus",
@@ -123,11 +123,10 @@ def write(language: str) -> str:
         name = text["genus" if species and page and "-" not in page else "page"]
         lowest, low, high = plant["soil"]
         cells = (
-            plant[language],
-            f"*{plant['bot']}*",
+            f"{plant[language]}<br>*{plant['bot']}*",
             text["light"][plant["light"]],
             text["water"][plant["water"]],
-            text["warmth"].format(low, high, lowest).replace(" -", " −"),
+            text["warmth"].format(low, high, lowest).replace(" -", " −"),
             text["pets"][plant.get("pets")],
             f"[{name}]({TOOLBOX}{page}/)" if page else "–",
         )
