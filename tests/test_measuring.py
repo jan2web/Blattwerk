@@ -22,7 +22,7 @@ async def room(hass, manager, monkeypatch):  # noqa: F811
     hass.set_state(CoreState.running)
     hass.config.latitude, hass.config.longitude = 51.3, 9.5
     area = ar.async_get(hass).async_create("Zimmer").id
-    await manager.async_set_room(area, ["s"], "radiators")
+    await manager.async_set_room(area, [[7, 180]], "radiators")
     for entity_id, state in ((PAUSED, "on"), (RUNNING, "on"), (OFF, "off")):
         hass.states.async_set(entity_id, state)
     monkeypatch.setattr(
@@ -59,7 +59,7 @@ async def start(manager, area, cell=CELL, **more):  # noqa: F811
 
 async def live(hass, clock, manager, *, real=0.2, clouds=4, hours=73, dark=None):  # noqa: F811
     """Let the sun shine on the sensor, with a part of the calculated light."""
-    windows = plan.place(["s"], CELL)
+    windows = plan.place([[7, 180]], CELL)
     hass.states.async_set("weather.home", "cloudy", {"cloud_coverage": clouds * 12.5})
     for step in range(hours * 6):
         clock.forward(minutes=10)
@@ -83,8 +83,8 @@ async def test_three_days(hass, clock, manager, room):  # noqa: F811
     assert states(hass) == ["on", "on", "off"]
     assert manager.measuring.as_dict()["state"] == "done"
     assert manager.rooms[room]["light"]["sky"] == pytest.approx(0.2, abs=0.05)
-    dark = await manager.async_light(["s"], "bright", room)
-    plain = await manager.async_light(["s"], "bright", None)
+    dark = await manager.async_light([[7, 180]], "bright", room)
+    plain = await manager.async_light([[7, 180]], "bright", None)
     # The page shows less light by exactly the part it tells.
     real, calculated = (sum(g["cells"][CELL]["months"]) for g in (dark, plain))
     share = manager.rooms[room]["light"]["share"]
@@ -94,9 +94,14 @@ async def test_three_days(hass, clock, manager, room):  # noqa: F811
     assert manager.measuring.as_dict() is None
     assert manager.as_dict(key)["cell"] == CELL
     # Other windows make the result worthless.
-    await manager.async_set_room(room, ["s"], "floor")
+    await manager.async_set_room(room, [[7, 180]], "floor")
     assert "light" in manager.rooms[room]
-    await manager.async_set_room(room, ["n"], "floor")
+    measured = manager.rooms[room]["light"]
+    for other in ([[7, 225]], [[1, 0]], [[7, 180], [8, 180]]):
+        manager.rooms[room] |= {"windows": [[7, 180]], "light": measured}
+        await manager.async_set_room(room, other, "floor")
+        assert "light" not in manager.rooms[room]
+    await manager.async_set_room(room, [[1, 0]], "floor")
     assert "light" not in manager.rooms[room]
 
 
@@ -174,7 +179,7 @@ async def test_what_cannot_be_measured(hass, manager, room):  # noqa: F811
     key = await start(manager, room)
     assert await refused(manager.async_start_measuring(key, EYE, None, [])) == "measuring"
     assert await refused(manager.async_update(key, {"cell": 3})) == "measuring"
-    assert await refused(manager.async_set_room(room, ["n"], "floor")) == "measuring"
+    assert await refused(manager.async_set_room(room, [[1, 0]], "floor")) == "measuring"
     await manager.async_update(key, {"cell": CELL, "name": "Moni"})
     await manager.async_stop_measuring()
     await manager.async_update(key, {"cell": 3})

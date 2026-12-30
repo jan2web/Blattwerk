@@ -26,9 +26,13 @@ test('every spot, heating and way of cutting has a text', () => {
 });
 
 test('every refusal of the server has a text', () => {
-  const reasons = new Set([...python('plants').matchAll(/PlantError\("(\w+)"\)/g)].map(([, reason]) => reason));
-  assert.ok(reasons.size > 8);
+  const reasons = new Set([...python('plants').matchAll(/PlantError\("(\w+)"\)/g), ...python('plantbook').matchAll(/"(book_\w+)"/g)].map(([, reason]) => reason));
+  assert.ok(reasons.size > 13);
   for (const t of Object.values(languages)) for (const reason of reasons) assert.ok(t.errors[reason], reason);
+});
+
+test('every direction and every spot has a name', () => {
+  for (const t of Object.values(languages)) assert.deepEqual([t.directions, t.short, t.windowNames, t.spotNames].map((names) => names.length), [8, 8, 8, 12]);
 });
 
 test('every picture has a name', () => {

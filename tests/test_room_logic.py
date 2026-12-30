@@ -139,7 +139,10 @@ def test_every_heating_and_spot_is_known():
 
 @pytest.mark.parametrize(
     ("windows", "north", "south"),
-    [(None, None, None), ([], 0, 0), (["n"], 1, 3), (["s", "n"], 3, 3), (["e"], 2, 2), (["s"], 3, 1)],
+    [
+        (None, None, None), ([], 0, 0), ([0], 1, 3), ([180, 0], 3, 3), ([90], 2, 2), ([180], 3, 1),
+        ([225], 3, 1), ([315], 1, 3),
+    ],
 )
 def test_window_light(windows, north, south):
     assert room.window_light(windows, 52) == north

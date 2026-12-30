@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { byRoom, careGroups, chartPieces, dayAfter, daysHere, daysUntil, degrees, moveCell, nearestWindow, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, uniqueName, upcoming, warnings, windowAt } from '../src/model.js';
+import { byRoom, careGroups, chartPieces, dayAfter, daysHere, daysUntil, degrees, emptyLayout, headingOf, joined, layoutOf, moveCell, nearestWindow, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, steadier, toggleSpot, turnWindow, uniqueName, upcoming, warnings, windowAt, windowsOf } from '../src/model.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
 const first = (query, lang = 'de') => searchSpecies(catalog, query, lang)[0]?.[lang];
@@ -67,17 +67,55 @@ test('temperatures in the unit of Home Assistant', () => {
 });
 
 test('the plan knows its windows', () => {
-  assert.equal(windowAt(['n', 's'], 3), 'n');
-  assert.equal(windowAt(['s'], 3), undefined);
-  assert.equal(windowAt(['s'], 56), undefined);
-  assert.equal(windowAt(['e'], 47), undefined);
-  assert.equal(nearestWindow(['n', 'e'], 47), 'e');
-  assert.deepEqual(standsAt(['s'], 60), ['sill', 'ground', 'raised']);
-  assert.deepEqual(standsAt(['s'], 20), ['ground', 'raised']);
+  const [n, e, s] = [[1, 0], [4, 90], [7, 180]];
+  assert.equal(windowAt([n, s], 3), n);
+  assert.equal(windowAt([s], 3), undefined);
+  assert.equal(windowAt([s], 56), undefined);
+  assert.equal(windowAt([[8, 180]], 56)[0], 8);
+  assert.equal(windowAt([e], 47), undefined);
+  assert.equal(nearestWindow([n, e], 47), e);
+  assert.deepEqual(standsAt([s], 60), ['sill', 'ground', 'raised']);
+  assert.deepEqual(standsAt([s], 20), ['ground', 'raised']);
   assert.equal(moveCell(0, 'ArrowLeft'), 0);
   assert.equal(moveCell(0, 'ArrowDown'), 8);
   assert.equal(moveCell(63, 'ArrowRight'), 63);
   assert.equal(moveCell(5, 'a'), 5);
+});
+
+const draw = (...spots) => spots.reduce(toggleSpot, emptyLayout);
+
+test('one window tells where all the others face', () => {
+  const layout = draw(7, 10, 6);
+  assert.deepEqual(windowsOf(layout), [[6, null], [7, null], [10, null]]);
+  const turned = turnWindow(layout, 7, 135);
+  assert.deepEqual(windowsOf(turned), [[6, 135], [7, 135], [10, 225]]);
+  assert.deepEqual(joined(windowsOf(turned)), [{ spots: [6, 7], faces: 135 }, { spots: [10], faces: 225 }]);
+  // Corrected at the same window, everything follows. A new window knows its direction at once.
+  assert.deepEqual(windowsOf(toggleSpot(turnWindow(turned, 6, 180), 1)), [[1, 0], [6, 180], [7, 180], [10, 270]]);
+});
+
+test('a window in a slanted wall is changed alone', () => {
+  const slanted = turnWindow(turnWindow(draw(1, 4, 7), 1, 0), 4, 135);
+  assert.deepEqual(windowsOf(slanted), [[1, 0], [4, 135], [7, 180]]);
+  // It stays when the room is turned, and what was saved can be changed later.
+  assert.deepEqual(windowsOf(turnWindow(slanted, 1, 45)), [[1, 45], [4, 135], [7, 225]]);
+  assert.deepEqual(layoutOf(windowsOf(slanted)), slanted);
+  assert.deepEqual(turnWindow(slanted, 4, 90).own, {});
+  assert.deepEqual(toggleSpot(slanted, 4).own, {});
+  // Wider: the new part belongs to the same window.
+  assert.deepEqual(windowsOf(toggleSpot(slanted, 5)), [[1, 0], [4, 135], [5, 135], [7, 180]]);
+  assert.deepEqual(layoutOf([]), emptyLayout);
+});
+
+test('the compass of a phone', () => {
+  assert.equal(headingOf({ webkitCompassHeading: 135, absolute: false, alpha: 7 }), 135);
+  assert.equal(headingOf({ absolute: true, alpha: 270 }), 90);
+  assert.equal(headingOf({ absolute: true, alpha: 0 }, 90), 90);
+  assert.equal(headingOf({ absolute: false, alpha: 270 }), null);
+  assert.equal(headingOf({ absolute: true, alpha: null }), null);
+  assert.equal(steadier(null, 350), 350);
+  assert.ok(Math.abs(steadier(350, 10, 0.5)) < 1e-9);
+  assert.equal(Math.round(steadier(10, 350, 0.75)), 355);
 });
 
 test('spots fit the heating of the room', () => {

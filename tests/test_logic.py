@@ -293,3 +293,76 @@ def test_no_forecast_without_a_reason():
 
 def _args(dried_pot):
     return dried_pot[0], 30, dried_pot[1]
+
+
+# --- Noticed watering
+
+
+def level(pot, start, values, step=600):
+    """Feed one reading every ten minutes. Returns the time of the last one."""
+    for number, raw in enumerate(values):
+        logic.add_sample(pot, 30, start + number * step, raw)
+    return start + (len(values) - 1) * step
+
+
+def test_watering_is_noticed():
+    pot = logic.Pot(last_seen=0, wet=80)
+    now = level(pot, 600, [20] * 12)
+    assert pot.watered_at is None
+    level(pot, now + 600, [70, 78])
+    # One or two readings can be a mistake of the sensor.
+    assert pot.watered_at is None
+    level(pot, now + 1800, [77, 76])
+    assert pot.watered_at == now + 600
+
+
+def test_a_slow_rise_from_the_saucer_is_noticed():
+    pot = logic.Pot(last_seen=0, wet=80)
+    now = level(pot, 600, [20] * 12)
+    level(pot, now + 600, [20 + n for n in range(20)])
+    assert pot.watered_at is not None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [20, 60, 20, 20, 20, 20],  # a single wrong value
+        [20, 23, 26, 28, 26, 23, 20] * 4,  # warm and cold soil
+        [40, 2, 2, 2, 60, 60, 60, 60, 60],  # pulled out and put back deeper
+        [70, 60, 50, 45, 45, 45],  # drying
+    ],
+)
+def test_what_is_no_watering(values):
+    pot = logic.Pot(last_seen=0, wet=80)
+    level(pot, 600, [values[0]] * 12 + values)
+    assert pot.watered_at is None
+
+
+def test_a_sip_does_not_hide_the_real_watering():
+    pot = logic.Pot(last_seen=0, wet=80)
+    now = level(pot, 600, [4] * 12)
+    now = level(pot, now + 600, [18] * 12)
+    sip = pot.watered_at
+    assert sip is not None
+    now = level(pot, now + 600, [75] * 4)
+    assert pot.watered_at > sip
+    # The second can an hour later belongs to the same watering.
+    real = pot.watered_at
+    now = level(pot, now + 600, [60] * 6)
+    level(pot, now + 600, [79] * 6)
+    assert pot.watered_at == real
+
+
+# --- Too wet
+
+
+def test_soaked():
+    pot = calibrated(wet=80)
+    now = feed(pot, 30, 0, [76] * 24 * 8, 1) or 24 * 8 * H
+    now = pot.last_seen
+    assert logic.soaked(pot, now, 7) == 7
+    assert logic.soaked(pot, now, 10) is None
+    # Silence and a reading below 80 % start over.
+    assert logic.soaked(pot, now + 2 * logic.DAY, 7) is None
+    logic.add_sample(pot, 30, now + H, 60)
+    assert logic.soaked(pot, now + H, 7) is None

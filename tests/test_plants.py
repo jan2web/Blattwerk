@@ -341,3 +341,110 @@ async def test_renamed_sensor_is_followed(hass, clock, manager):
     measure(hass, clock, "sensor.balkon", 33)
     await hass.async_block_till_done()
     assert manager._pots[key].last_raw == 33
+
+
+async def thirsty(hass, clock, manager):
+    """A plant that was watered once and is thirsty now."""
+    key = await calibrated(hass, clock, manager)
+    await every_hour(hass, clock, SENSOR, [15] * 8)
+    assert manager.state(key) == "thirsty"
+    return key
+
+
+async def rise(hass, clock, value):
+    for _ in range(4):
+        clock.forward(minutes=10)
+        measure(hass, clock, SENSOR, value)
+        await hass.async_block_till_done()
+        # The same value again raises no event, only the tick sees it.
+        hass.data[DOMAIN]._async_tick(clock.now)
+
+
+async def test_watering_is_ticked_off_by_itself(hass, clock, manager, entry):
+    key = await thirsty(hass, clock, manager)
+    before = manager.as_dict(key)["last_watered"]
+    await rise(hass, clock, 78)
+    plant = manager.as_dict(key)
+    assert (plant["state"], plant["noticed"]["enough"]) == ("good", True)
+    assert plant["last_watered"] == plant["noticed"]["at"] != before
+    # It is still known after a restart.
+    await manager.async_save()
+    again = PlantManager(hass, entry, manager.catalog)
+    await again.async_start()
+    assert again.as_dict(key)["noticed"] == plant["noticed"]
+    await again.async_stop()
+    await manager.async_not_watered(key)
+    assert manager.as_dict(key)["last_watered"] == before
+    assert manager.as_dict(key)["noticed"] is None
+
+
+async def test_noticed_is_shown_for_a_day(hass, clock, manager):
+    key = await thirsty(hass, clock, manager)
+    await rise(hass, clock, 78)
+    clock.forward(hours=19)
+    assert manager.as_dict(key)["noticed"] is None
+
+
+async def test_a_tap_is_not_noticed_again(hass, clock, manager):
+    key = await thirsty(hass, clock, manager)
+    await manager.async_water(key)
+    tapped = manager.as_dict(key)["last_watered"]
+    await rise(hass, clock, 78)
+    assert manager.as_dict(key)["noticed"] is None
+    assert manager.as_dict(key)["last_watered"] == tapped
+
+
+async def test_too_little_water(hass, clock, manager):
+    key = await thirsty(hass, clock, manager)
+    before = manager.as_dict(key)["last_watered"]
+    await every_hour(hass, clock, SENSOR, [7] * 7)
+    await rise(hass, clock, 20)
+    plant = manager.as_dict(key)
+    assert (plant["state"], plant["noticed"]["enough"]) == ("thirsty", False)
+    assert plant["last_watered"] == before
+
+
+async def test_wet_soil(hass, clock, manager):
+    key = await calibrated(hass, clock, manager)
+    manager.house = {"time": "18:00", "phones": [], "sent": None, "asked": {}, "told": []}
+    await every_hour(hass, clock, SENSOR, [78] * 24 * 6)
+    assert manager.as_dict(key)["soaked"] is None
+    await every_hour(hass, clock, SENSOR, [78] * 24 * 7)
+    assert manager.as_dict(key)["soaked"] >= 7
+    message = manager._message_of_the_day()[0]
+    assert "Topf" in message
+    # Said once, and silent after somebody has read it.
+    assert "wet" not in str(manager._message_of_the_day())
+    await manager.async_soaked_seen(key)
+    assert manager.as_dict(key)["soaked"] is None
+    await every_hour(hass, clock, SENSOR, [78] * 24 * 5)
+    assert manager.as_dict(key)["soaked"] is not None
+    await every_hour(hass, clock, SENSOR, [50])
+    assert manager.as_dict(key)["soaked"] is None
+
+
+async def test_data_of_beta_3(hass, entry, manager):
+    """What an older version stored is still understood."""
+    area = ar.async_get(hass).async_create("Zimmer").id
+    key = await manager.async_add("A", species="monstera_deliciosa", sensor=SENSOR)
+    data = manager._data()
+    for field in ("noticed", "soaked_until"):
+        del data["plants"][0][field]
+    for field in ("rise_since", "rise_from", "rise_after", "watered_at", "soaked_since"):
+        del data["plants"][0]["pot"][field]
+    data["rooms"] = {area: {"windows": ["e", "s"], "heating": "floor"}}
+    await manager._store.async_save(data)
+    again = PlantManager(hass, entry, manager.catalog)
+    await again.async_start()
+    assert again.rooms[area]["windows"] == [[4, 90], [7, 180]]
+    assert again.as_dict(key)["noticed"] is None
+    await again.async_stop()
+
+
+async def test_wet_soil_in_winter_is_not_told_too_late(hass, clock, manager, monkeypatch):
+    key = await calibrated(hass, clock, manager, "aloe_vera")
+    monkeypatch.setattr(manager, "demand", lambda key: 0.3)
+    await every_hour(hass, clock, SENSOR, [78] * 24 * 9)
+    assert manager.as_dict(key)["soaked"] is None
+    await every_hour(hass, clock, SENSOR, [78] * 24 * 2)
+    assert manager.as_dict(key)["soaked"] >= 10

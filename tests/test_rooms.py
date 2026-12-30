@@ -218,7 +218,7 @@ async def test_plants_of_the_first_beta(hass, clock, entry, manager):  # noqa: F
 
 async def test_pot_on_the_heated_floor(hass, manager, kitchen):
     hass.config.latitude = 52
-    await manager.async_set_room(kitchen, ["e"], "floor")
+    await manager.async_set_room(kitchen, [[4, 90]], "floor")
     add(hass, "t", "temperature", 21, kitchen)
     add(hass, "h", "humidity", 50, kitchen)
     key = await manager.async_add("A", species="monstera_deliciosa", area_id=kitchen)
@@ -270,8 +270,8 @@ async def test_another_heating_moves_the_spots(manager, kitchen):
 
 
 async def test_rooms_are_remembered(hass, entry, manager, kitchen):  # noqa: F811
-    await manager.async_set_room(kitchen, ["w", "n", "w"], "radiators")
-    assert manager.rooms == {kitchen: {"windows": ["n", "w"], "heating": "radiators"}}
+    await manager.async_set_room(kitchen, [[10, 270], [1, 0]], "radiators")
+    assert manager.rooms == {kitchen: {"windows": [[1, 0], [10, 270]], "heating": "radiators"}}
     assert await refused(manager.async_set_room("gone", [], "floor")) == "no_area"
     again = PlantManager(hass, entry, manager.catalog)
     await again.async_start()
@@ -284,9 +284,9 @@ async def test_windows_count_until_a_light_sensor_is_there(hass, manager, kitche
     key = await manager.async_add("A", species="echeveria_elegans", area_id=kitchen)
     unknown = await room_of(manager, key)
     assert unknown["hints"] == []
-    await manager.async_set_room(kitchen, ["n"], "radiators")
+    await manager.async_set_room(kitchen, [[1, 0]], "radiators")
     north = await room_of(manager, key)
-    await manager.async_set_room(kitchen, ["n", "s"], "radiators")
+    await manager.async_set_room(kitchen, [[1, 0], [7, 180]], "radiators")
     south = await room_of(manager, key)
     assert north["demand"] < unknown["demand"] < south["demand"]
     assert (north["hints"], south["hints"]) == (["no_sun"], [])

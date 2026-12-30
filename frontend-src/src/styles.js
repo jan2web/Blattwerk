@@ -26,7 +26,7 @@ export const styles = css`
     font: 15px/1.38 'Segoe UI Variable Text', 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  * { box-sizing: border-box; margin: 0; min-width: 0; }
+  * { box-sizing: border-box; margin: 0; min-width: 0; -webkit-tap-highlight-color: transparent; }
   h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; text-wrap: balance; }
   h1 { font-size: 30px; line-height: 1.12; }
   b { font-weight: 600; }
@@ -34,10 +34,12 @@ export const styles = css`
   .icon { width: 22px; height: 22px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
   button, input, select { font: inherit; color: inherit; }
-  button { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background 0.3s, color 0.3s, opacity 0.3s, transform 0.35s var(--soft); }
+  button { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; touch-action: manipulation; transition: background 0.3s, color 0.3s, opacity 0.3s, transform 0.35s var(--soft); }
   button:not(:disabled):active { transform: scale(0.97); }
   button:disabled { cursor: default; }
   :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  /* On drawings browsers show a frame after a tap as well, not only with the keyboard. */
+  .plan:focus:not(:focus-visible), .spot:focus:not(:focus-visible) { outline: 0; }
 
   .sky { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
   .sky > div { position: sticky; top: 0; height: min(100%, 100vh); background: radial-gradient(90% 60% at 12% -5%, #2b3a52, transparent 65%), radial-gradient(80% 60% at 95% 12%, #3a3150, transparent 62%); }
@@ -74,6 +76,8 @@ export const styles = css`
   .disc.red { background: var(--red); }
   .disc.light { background: var(--light); }
   .disc.blue { background: var(--blue); }
+  a { color: var(--text); }
+  ol { padding-inline-start: 22px; display: grid; gap: 4px; font-size: 14.5px; }
   .thirsty { color: var(--warn) !important; font-weight: 600; }
 
   .plant { display: flex; align-items: center; gap: 14px; padding: 11px 20px 11px 14px; }
@@ -166,6 +170,17 @@ export const styles = css`
   .plan.live { cursor: pointer; touch-action: manipulation; }
   .plan rect { transition: fill 0.4s, opacity 0.4s; }
   .plan text { font: 600 13px 'Segoe UI', Roboto, system-ui, sans-serif; fill: var(--quiet); }
+  .plan.small text { font-size: 30px; }
+  .plan .here { fill: var(--text); }
+  .spot { cursor: pointer; }
+  .spot:focus-visible { outline-offset: -8px; }
+  .window { animation: appear 0.4s; }
+  .facing { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center; }
+  .rose { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rose button { height: 50px; border-radius: 25px; background: var(--dent); text-align: center; font-weight: 600; }
+  .rose [aria-pressed='true'] { background: var(--text); color: var(--ink); }
+  .rose span { display: grid; place-items: center; color: var(--red); transition: transform 0.5s var(--soft); }
+  .hold { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; color: var(--quiet); }
   .pin { transition: transform 0.5s var(--soft); }
   .scene { width: 100%; height: 130px; display: block; }
   .stage { display: grid; place-items: center; }

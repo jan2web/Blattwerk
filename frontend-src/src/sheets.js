@@ -1,14 +1,14 @@
 import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { askForCompass, hasCompass } from './compass.js';
 import { disc, icon } from './icons.js';
-import { dayAfter, daysUntil, outdoorSensor, searchSpecies, SIDES, spotOf, standOf, standsAt, uniqueName } from './model.js';
+import { dayAfter, daysUntil, emptyLayout, joined, layoutOf, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, toggleSpot, turnWindow, uniqueName, windowsOf } from './model.js';
 import { measuringPicture, pictureOf, pictures, pot } from './pictures.js';
-import { plan } from './plan.js';
+import { drawing, plan, pointing } from './plan.js';
 
 // How far along a step is, in percent.
-const WAY = { tell: 12, sp: 24, own: 30, needs: 36, sensor: 42, room: 54, windows: 66, heat: 76, place: 88, ready: 100, with: 20, pause: 45, lay: 75 };
-const SUNS = [['e', 'sunrise'], ['s', 'sun'], ['w', 'sunset'], ['n', 'cloud']];
+const WAY = { tell: 12, sp: 24, key: 26, found: 28, own: 30, needs: 36, sensor: 42, room: 52, windows: 60, facing: 68, compass: 68, heat: 78, place: 88, ready: 100, with: 20, pause: 45, lay: 75 };
 const HEAT_ICONS = { radiators: 'heating', floor: 'floor', both: 'heating', other: 'oven' };
 const NEEDS = [['sun', 'sun'], ['bright', 'window'], ['half', 'cloud'], ['shade', 'leaf']];
 const MIDDLE = 27;
@@ -139,7 +139,9 @@ export const Sheets = (Base) =>
         const next = { species: species.id, own: null, watering: species.water, sensor: null };
         return species.water === 'calendar' ? this._next('room', next) : this._loadSensors(next);
       };
-      const own = () => this._next('own', { species: null, own: this._sheet.own ?? { picture: 'leaves', light: 'half', feed: 4, min: 12, max: 30 }, watering: 'dry_well', interval: this._catalog.watering.dry_well.interval, name: wanted });
+      const more = !plant && wanted.length > 2;
+      const book = () => (this._data.book ? this._searchBook(wanted) : this._next('key', { id: '', secret: '' }));
+      const own = () => this._next('own', { species: null, own: (!this._sheet.own?.book && this._sheet.own) || { picture: 'leaves', light: 'half', feed: 4, min: 12, max: 30 }, watering: 'dry_well', interval: this._catalog.watering.dry_well.interval, name: wanted });
       return {
         title: t.pickPlant,
         body: html`<div class="stick"><input type="search" placeholder=${t.search} aria-label=${t.search} autocomplete="off" .value=${query} @input=${(e) => this._set({ query: e.target.value })} /></div>
@@ -147,8 +149,55 @@ export const Sheets = (Base) =>
             ${hits.length ? nothing : html`<p class="calm" role="status">${t.noHits}</p>`}
             ${plant || wanted ? nothing : this._choice(disc('plus'), t.ownAdd, t.ownAddSub, own)}
             ${repeat(hits, (entry) => entry.id, (entry) => this._choice(pot(pictureOf(entry.id)), entry[this.lang], entry.bot, () => pick(entry)))}
+            ${more ? this._choice(disc('book', 'good'), t.bookSearch, t.bookSearchSub, book) : nothing}
             ${plant || !wanted ? nothing : this._choice(disc('plus'), t.ownAddNamed(wanted), t.ownAddSub, own)}
           </div>`,
+      };
+    }
+
+    // --- The Open Plantbook
+
+    async _searchBook(text) {
+      await this._do(async () => {
+        const found = await this._call('book_search', { text });
+        this._next('found', { found });
+      });
+    }
+
+    _step_key({ id, secret, query }) {
+      const { t } = this;
+      const connect = async () => {
+        if (!(await this._do(() => this._call('book_connect', { client_id: id, client_secret: secret })))) return;
+        // Going back from the results leads to the search and not here.
+        this._stepBack();
+        await this._searchBook(query.trim());
+      };
+      return {
+        title: t.bookKey,
+        once: t.onceHouse,
+        body: html`<p>${t.bookKeyText} <a href="https://open.plantbook.io" target="_blank" rel="noreferrer">open.plantbook.io</a></p>
+          <label class="field"><b>Client ID</b><input autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" .value=${id} @input=${(e) => this._set({ id: e.target.value })} /></label>
+          <label class="field"><b>Client Secret</b><input type="password" autocomplete="off" maxlength="300" .value=${secret} @input=${(e) => this._set({ secret: e.target.value })} /></label>
+          ${this._main(t.bookConnect, connect, !id.trim() || !secret.trim())}
+          <small>${t.bookKeyHint}</small>`,
+      };
+    }
+
+    _step_found({ found, query }) {
+      const { t } = this;
+      const pick = ({ pid }) =>
+        this._do(async () => {
+          const { name, light, water, air, warmth } = await this._call('book_plant', { pid });
+          const watering = water ?? 'dry_well';
+          const [min, max] = warmth ?? [12, 30];
+          const unknown = [!light && t.light, !water && t.guideWater, !warmth && t.guideWarmth, t.guideFeed].filter(Boolean);
+          this._next('needs', { species: null, name, watering, interval: this._catalog.watering[watering].interval, unknown, own: { picture: 'leaves', light: light ?? 'half', feed: 4, min, max, book: pid, ...(air ? { air } : {}) } });
+        });
+      return {
+        title: t.bookFound,
+        body: html`${found.length ? nothing : html`<p>${t.bookNothing(query.trim())}</p>`}
+          <div class="pick">${found.map((plant) => this._choice(disc('leaf', 'good'), plant.name, plant.bot === plant.name ? '' : plant.bot, () => pick(plant)))}</div>
+          ${found.length ? nothing : this._second(t.goBack, () => this._stepBack())}`,
       };
     }
 
@@ -172,7 +221,7 @@ export const Sheets = (Base) =>
       this._sheet = { step: 'needs', back: [], plant: plant.id, name: plant.name, own: { ...plant.own }, watering: plant.watering, interval: plant.interval ?? this._catalog.watering[plant.watering].interval };
     }
 
-    _step_needs({ plant: id, name, own, watering, interval }) {
+    _step_needs({ plant: id, name, own, watering, interval, unknown }) {
       const { t } = this;
       const change = (values) => this._set({ own: { ...own, ...values } });
       const { interval: usual } = this._catalog.watering[watering];
@@ -186,8 +235,8 @@ export const Sheets = (Base) =>
       };
       return {
         title: t.ownNeeds(name.trim()),
-        body: html`<p>${t.ownNeedsText}</p>
-          ${id ? this._pictures(own) : nothing}
+        body: html`${own.book ? html`<div class="note">${disc('book', 'warn')}<span class="x"><b>${t.bookFrom}</b><small>${t.bookNote}${unknown ? ` ${t.bookUnknown(t.andList(unknown))}` : ''}</small></span></div>` : html`<p>${t.ownNeedsText}</p>`}
+          ${id || own.book ? this._pictures(own) : nothing}
           <div class="field"><b>${t.light}</b><div class="pick two">${NEEDS.map(([key, name_]) => this._choice(disc(name_), t.needs[key], '', () => change({ light: key }), { on: own.light === key }))}</div></div>
           ${watering === 'calendar' ? nothing : html`<div class="field"><b>${t.waterWhen}</b>${this._segments(Object.entries(t.waterTypes), watering, (type) => this._set({ watering: type, interval: this._catalog.watering[type].interval }), true)}</div>`}
           <div class="card list">
@@ -259,39 +308,78 @@ export const Sheets = (Base) =>
     _intoRoom(area_id) {
       // A place in one room means nothing in another one.
       if (this._data.rooms[area_id]) this._next('place', { area_id, cell: null, stand: null });
-      else this._next('windows', { area_id, windows: [], cell: null, stand: null });
+      else this._next('windows', { area_id, layout: emptyLayout, cell: null, stand: null });
     }
 
     _openPlace(plant, cell = plant.cell) {
       const room = this._data.rooms[plant.area_id];
       const step = !plant.area_id || !this.hass.areas[plant.area_id] ? 'room' : room ? 'place' : 'windows';
-      this._sheet = { step, back: [], plant: plant.id, area_id: plant.area_id, windows: [], cell, stand: cell === plant.cell && plant.spot ? standOf(plant.spot) : null };
+      this._sheet = { step, back: [], plant: plant.id, area_id: plant.area_id, layout: emptyLayout, cell, stand: cell === plant.cell && plant.spot ? standOf(plant.spot) : null };
     }
 
-    _windowChoices(windows, change) {
-      const { t } = this;
-      const none = windows.includes('x');
-      const toggle = (side) => change(windows.includes(side) ? windows.filter((other) => other !== side) : [...windows.filter((other) => other !== 'x'), side]);
-      return html`${plan({ t, windows: windows.filter((side) => side !== 'x'), label: t.windowsOf(windows.filter((side) => side !== 'x').map((side) => t.sides[side]).join(', ')) })}
-        <div class="pick two">${SUNS.map(([side, name]) => this._choice(disc(name), t.suns[side], t.sides[side], () => toggle(side), { on: windows.includes(side) }))}
-          ${this._choice(disc('none'), t.windowNone, '', () => change(none ? [] : ['x']), { on: none })}</div>`;
+    // The plan to tap on, for a new room and for changing one.
+    _drawing(layout) {
+      return drawing({ t: this.t, windows: windowsOf(layout), toggle: (spot) => this._set({ layout: toggleSpot(this._sheet.layout, spot) }) });
     }
 
-    _step_windows({ area_id, windows }) {
+    _openFacing(layout) {
+      this._next('facing', { spot: layout.spots.includes(layout.lead) ? layout.lead : layout.spots[0] });
+    }
+
+    _step_windows({ area_id, layout }) {
       const { t } = this;
-      const name = this._roomName(area_id);
       return {
-        title: t.windowsTitle(name),
-        once: t.onceRoom(name),
-        body: html`<p>${t.windowsText}</p>${this._windowChoices(windows, (next) => this._set({ windows: next }))}${this._main(t.next, () => this._next('heat'), !windows.length)}`,
+        title: t.windowsTitle,
+        once: t.onceRoom(this._roomName(area_id)),
+        body: html`<p>${t.windowsText}</p>${this._drawing(layout)}
+          ${layout.spots.length ? this._main(t.next, () => this._openFacing(layout)) : this._second(t.windowNone, () => this._next('heat'))}`,
       };
     }
 
-    _step_heat({ area_id, windows }) {
+    _step_facing({ layout, spot, single }) {
+      const { t } = this;
+      const windows = windowsOf(layout);
+      const faces = windows.find(([other]) => other === spot)[1];
+      const many = joined(windows).length > 1;
+      const turn = (n) => this._set({ layout: turnWindow(layout, spot, n * 45) });
+      const measure = async () => {
+        // Has to be the first thing after the tap, or an iPhone does not ask.
+        await askForCompass();
+        this._next('compass', { heading: undefined });
+      };
+      return {
+        title: t.facingTitle,
+        body: html`<p>${t.facingText}${many && faces === null ? ` ${t.facingOther}` : ''}</p>
+          <div class="facing">${pointing({ t, windows, spot, choose: (other) => this._set({ spot: other }) })}
+            <div class="rose" role="group" aria-label=${t.facingTitle}>${[7, 0, 1, 6, null, 2, 5, 4, 3].map((n) => (n === null ? html`<span style="transform:rotate(${faces ?? 0}deg)">${faces === null ? nothing : icon('needle')}</span>` : html`<button aria-label=${t.directions[n]} aria-pressed=${String(faces === n * 45)} @click=${() => turn(n)}>${t.short[n]}</button>`))}</div></div>
+          ${hasCompass() ? html`<button class="pill wide" @click=${measure}>${icon('compass')}${t.compassGo}</button>` : nothing}
+          <small role="status">${faces === null ? t.compassElse : many ? t.facingRest(t.directions[faces / 45]) : t.facingDone(t.directions[faces / 45])}</small>
+          ${this._main(single ? t.done : t.next, () => (single ? this._stepBack() : this._next('heat')), faces === null)}`,
+      };
+    }
+
+    _step_compass({ layout, spot, heading }) {
+      const { t } = this;
+      const take = () => {
+        this._set({ layout: turnWindow(layout, spot, heading) });
+        this._stepBack();
+      };
+      return {
+        title: t.compassTitle,
+        body: heading === null
+          ? html`<p role="alert">${t.compassNone}</p>${this._main(t.goBack, () => this._stepBack())}`
+          : html`<div class="hold">${pointing({ t, windows: windowsOf(layout), spot })}<p>${t.compassText}</p></div>
+              <blattwerk-compass .t=${t} @heading=${(e) => this._set({ heading: e.detail })}></blattwerk-compass>
+              ${this._main(t.compassTake, take, heading === undefined)}
+              <small>${t.compassHint}</small>`,
+      };
+    }
+
+    _step_heat({ area_id, layout }) {
       const { t } = this;
       const name = this._roomName(area_id);
       const pick = async (heating) => {
-        const room = { windows: SIDES.filter((side) => windows.includes(side)), heating };
+        const room = { windows: windowsOf(layout), heating };
         const saved = await this._do(() => this._call('room', { area_id, ...room }));
         if (!saved) return;
         // The server tells everybody, but the next step needs it at once.
@@ -364,20 +452,21 @@ export const Sheets = (Base) =>
 
     _openRoom(area_id) {
       const { windows, heating } = this._data.rooms[area_id];
-      this._sheet = { step: 'change', back: [], area_id, windows: windows.length ? windows : ['x'], heating };
+      this._sheet = { step: 'change', back: [], single: true, area_id, layout: layoutOf(windows), heating };
     }
 
-    _step_change({ area_id, windows, heating }) {
+    _step_change({ area_id, layout, heating }) {
       const { t } = this;
       const before = this._data.rooms[area_id];
-      const sides = SIDES.filter((side) => windows.includes(side));
-      const forgets = before.light && sides.join() !== before.windows.join();
+      const windows = windowsOf(layout);
+      const unknown = windows.length > 0 && layout.top === null;
       return {
         title: t.rowRoom(this._roomName(area_id)),
-        body: html`${this._windowChoices(windows, (next) => this._set({ windows: next }))}
-          ${forgets ? html`<p>${t.windowsForget}</p>` : nothing}
+        body: html`<p>${t.windowsText}</p>${this._drawing(layout)}
+          ${windows.length ? html`<div class="pick">${this._choice(disc('compass', unknown ? 'warn' : undefined), t.rowFacing, unknown ? t.facingMissing : this._facings(windows), () => this._openFacing(layout))}</div>` : html`<p>${t.windowsOf('')}</p>`}
+          ${before.light && String(windows) !== String(before.windows) ? html`<p>${t.windowsForget}</p>` : nothing}
           <div class="field"><b>${t.heating}</b><div class="pick two">${Object.entries(t.heatings).map(([key, label]) => this._choice(disc(HEAT_ICONS[key]), label, '', () => this._set({ heating: key }), { on: heating === key }))}</div></div>
-          ${this._main(t.save, () => this._finish(() => this._call('room', { area_id, windows: sides, heating }), t.saved), !windows.length)}`,
+          ${this._main(t.save, () => this._finish(() => this._call('room', { area_id, windows, heating }), t.saved), unknown)}`,
       };
     }
 

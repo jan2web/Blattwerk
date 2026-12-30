@@ -50,6 +50,23 @@ RATE_MIN = 0.5
 WATERED_RISE = 8
 FORECAST_MAX = 60
 
+# Somebody watered: the moisture rises by so much of the scale and in raw points within
+# some hours, and stays there. Smaller sips are not noticed.
+RISE = 15
+RISE_RAW = 4
+RISE_OVER = 6 * HOUR
+RISE_HOLDS = 20 * 60
+# A second can belongs to the same watering.
+RISE_QUIET = 12 * HOUR
+
+# Nearly as wet as freshly watered for so many days in a normal room: the water does not
+# get away. A cautious choice of Blattwerk, not measured values.
+SOAKED_ABOVE = 85
+SOAKED_CLEAR = 80
+SOAKED_DAYS = {"dry_out": 7, "dry_well": 7, "light": 10, "moist": 14}
+# In a cool, dark room it may take longer, but not for ever: roots rot there first.
+SOAKED_SLOWEST = 0.7
+
 SAMPLE_EVERY = HOUR
 SAMPLE_KEEP = 35 * DAY
 
@@ -73,6 +90,14 @@ class Pot:
     below_since: float | None = None
     thirsty: bool = False
     muted_until: float = 0
+    # A rise that has to hold for a while: since when, and from which raw value.
+    rise_since: float | None = None
+    rise_from: float = 0
+    # Only readings after that count for the next rise.
+    rise_after: float = 0
+    # When Blattwerk noticed the last watering by itself.
+    watered_at: float | None = None
+    soaked_since: float | None = None
     # One [time, raw] per hour.
     samples: list[list[float]] = field(default_factory=list)
 
@@ -141,7 +166,7 @@ def add_sample(pot: Pot, threshold: float, ts: float, raw: float) -> None:
     if not isfinite(raw) or (pot.last_raw is not None and ts <= pot.last_seen):
         return
     if ts - pot.last_seen > SILENT_AFTER:
-        pot.below_since = None
+        pot.below_since = pot.soaked_since = None
     if ts - pot.peak_ts >= HOUR or raw >= pot.peak_raw:
         pot.peak_ts = ts
         pot.peak_raw = raw if pot.last_raw is None else max(raw, pot.last_raw)
@@ -153,12 +178,16 @@ def add_sample(pot: Pot, threshold: float, ts: float, raw: float) -> None:
     elif raw <= PULLED_BELOW and pot.peak_raw >= PULLED_FROM:
         pot.pulled = True
     if pot.pulled:
-        pot.below_since = None
+        pot.below_since = pot.soaked_since = pot.rise_since = None
+        # Put back it sits at another depth and reads something else.
+        pot.rise_after = ts
         pot.thirsty = False
         return
 
     if pot.calibrating_since is not None:
         _calibrate(pot, ts, raw)
+    if pot.wet is not None:
+        _find_rise(pot, threshold, ts, raw)
     if not pot.samples or ts - pot.samples[-1][0] >= SAMPLE_EVERY * 0.95:
         pot.samples.append([ts, raw])
         while pot.samples[0][0] < ts - SAMPLE_KEEP:
@@ -169,14 +198,49 @@ def add_sample(pot: Pot, threshold: float, ts: float, raw: float) -> None:
         return
 
     value = _clamped(pot, raw)
+    if value < SOAKED_CLEAR:
+        pot.soaked_since = None
+    elif value >= SOAKED_ABOVE and pot.soaked_since is None:
+        pot.soaked_since = ts
     if value >= threshold:
         pot.below_since = None
-        if value >= min(threshold + THIRSTY_CLEAR, 100):
+        if enough_water(pot, threshold):
             pot.thirsty = False
     elif pot.below_since is None:
         pot.below_since = ts
     elif ts - pot.below_since >= THIRSTY_AFTER:
         pot.thirsty = True
+
+
+def enough_water(pot: Pot, threshold: float) -> bool:
+    """Return whether the pot is clearly above its threshold."""
+    value = percent(pot)
+    return value is not None and value >= min(threshold + THIRSTY_CLEAR, 100)
+
+
+def _find_rise(pot: Pot, threshold: float, ts: float, raw: float) -> None:
+    """Notice that somebody watered the plant."""
+    assert pot.wet is not None
+    enough = max(RISE_RAW, RISE / 100 * (pot.wet - pot.dry))
+    if pot.rise_since is None:
+        start = max(ts - RISE_OVER, pot.rise_after)
+        lowest = min((was for when, was in pot.samples if when > start), default=raw)
+        if raw - lowest >= enough:
+            pot.rise_since, pot.rise_from = ts, lowest
+    elif raw - pot.rise_from < enough:
+        pot.rise_since = None
+    elif ts - pot.rise_since >= RISE_HOLDS:
+        pot.watered_at, pot.rise_since = pot.rise_since, None
+        # After a sip the real watering can still come.
+        pot.rise_after = ts + (RISE_QUIET if enough_water(pot, threshold) else 0)
+
+
+def soaked(pot: Pot, now: float, days: float) -> int | None:
+    """Return for how many days a pot does not dry, or None if all is well."""
+    if pot.soaked_since is None or trouble(pot, now):
+        return None
+    gone = (now - pot.soaked_since) / DAY
+    return int(gone) if gone >= days else None
 
 
 def _calibrate(pot: Pot, ts: float, raw: float) -> None:

@@ -46,6 +46,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .plantbook import Plantbook
 from .rooms import Reading, Rooms, number
 
 TICK = timedelta(minutes=10)
@@ -54,6 +55,10 @@ SAVE_DELAY = 60
 USUAL_OVER = timedelta(days=3)
 # After a restart the message of the day is still worth sending for so long.
 LATE = timedelta(hours=3)
+# A noticed watering is shown for so long.
+NOTICED_FOR = timedelta(hours=18)
+# After "got it" the warning about wet soil comes again, if nothing has changed.
+SOAKED_AGAIN = timedelta(days=5)
 
 
 class PlantError(Exception):
@@ -78,6 +83,9 @@ class Own(TypedDict):
     # The temperatures it can stand.
     min: int
     max: int
+    # Only from the Open Plantbook: the air it likes, and the name it has there.
+    air: NotRequired[str]
+    book: NotRequired[str]
 
 
 # For plants of the first betas that were added without the catalogue.
@@ -89,6 +97,16 @@ class Place(TypedDict):
 
     area_id: str
     cell: int
+
+
+class Noticed(TypedDict):
+    """A watering that nobody tapped, the sensor showed it."""
+
+    at: str
+    # False: some water came, but the plant is still thirsty.
+    enough: bool
+    # The last watering before that, if somebody says it is wrong.
+    before: str | None
 
 
 class Plant(TypedDict):
@@ -103,6 +121,9 @@ class Plant(TypedDict):
     interval: int | None
     sensor: str | None
     last_watered: str | None
+    noticed: Noticed | None
+    # The warning about wet soil was read and is silent until then.
+    soaked_until: float
     # Without a sensor: the days of the interval that are used up, counted until when,
     # and the day it became due. A due day does not move any more.
     used: float
@@ -124,7 +145,8 @@ class Plant(TypedDict):
 class Room(TypedDict):
     """What a person told once about a room: its windows and its heating."""
 
-    windows: list[str]
+    # Spot on the plan and direction in degrees of every window.
+    windows: list[list[int]]
     heating: str
     # What measuring found out: the fields of light.Correction, `share` and `at`.
     light: NotRequired[dict[str, Any]]
@@ -162,6 +184,7 @@ class PlantManager:
         self.house: House | None = None
         self.reminders: dict[str, reminders.Reminder] = {}
         self.measuring = measuring.Measuring(self, None)
+        self.book = Plantbook(hass, entry)
         self._pots: dict[str, logic.Pot] = {}
         self._rooms = Rooms(hass)
         self._readings: dict[str, Reading] = {}
@@ -178,6 +201,8 @@ class PlantManager:
         """Load the plants and start listening."""
         stored = await self._store.async_load() or {}
         self.rooms = stored.get("rooms", {})
+        for room in self.rooms.values():
+            plan.upgrade(room)  # type: ignore[arg-type]
         self.house = stored.get("house")
         self.reminders = {item["id"]: item for item in stored.get("reminders", [])}
         self.measuring = measuring.Measuring(self, stored.get("measuring"))
@@ -190,6 +215,8 @@ class PlantManager:
             plant.setdefault("place", None)
             plant.setdefault("added", None)
             plant.setdefault("care", {})
+            plant.setdefault("noticed", None)
+            plant.setdefault("soaked_until", 0)
             plant.setdefault("own", None if plant["species"] else Own(**OWN))
             self.plants[plant["id"]] = plant
             if pot is not None:
@@ -315,13 +342,26 @@ class PlantManager:
     def _read(self, plant: Plant, state: State | None) -> bool:
         if state is None or (raw := number(state.state)) is None:
             return False
+        pot = self._pots[plant["id"]]
+        before = pot.watered_at
         logic.add_sample(
-            self._pots[plant["id"]],
-            self.threshold(plant),
-            state.last_reported.timestamp(),
-            raw,
+            pot, self.threshold(plant), state.last_reported.timestamp(), raw
         )
+        if pot.watered_at is not None and pot.watered_at != before:
+            self._notice(plant, pot, pot.watered_at)
         return True
+
+    def _notice(self, plant: Plant, pot: logic.Pot, when: float) -> None:
+        """Tick off a watering that nobody tapped."""
+        last = dt_util.parse_datetime(plant["last_watered"] or "")
+        if last and when - last.timestamp() < logic.RISE_QUIET:
+            return
+        at = dt_util.utc_from_timestamp(when).isoformat()
+        enough = logic.enough_water(pot, self.threshold(plant))
+        plant["noticed"] = Noticed(at=at, enough=enough, before=plant["last_watered"])
+        if enough:
+            plant["last_watered"] = at
+            self._start_counting(plant)
 
     async def async_measure(self, now: datetime) -> None:
         """Go on with measuring the light. Pausing needs the automations to be there."""
@@ -423,10 +463,12 @@ class PlantManager:
             ]
             if self.state(key) == "check":
                 kinds.append("check")
+            if self.soaked(key):
+                kinds.append("soaked")
             for kind in kinds:
                 open_now.setdefault(kind, []).append(key)
         told = set(self.house["told"])
-        for kind in ("check", "cold", "hot", *care.TASKS):
+        for kind in ("check", "soaked", "cold", "hot", *care.TASKS):
             keys = [k for k in open_now.get(kind, []) if f"{kind} {k}" not in told]
             if keys:
                 parts.append(say(kind, keys))
@@ -510,7 +552,7 @@ class PlantManager:
         return self._rooms.lamp_on(area_id)
 
     async def async_light(
-        self, windows: list[str], need: str, area_id: str | None
+        self, windows: list[list[int]], need: str, area_id: str | None
     ) -> dict[str, Any]:
         """Return how much light every place of a room gets."""
         return await self.hass.async_add_executor_job(
@@ -521,10 +563,16 @@ class PlantManager:
             self._correction(area_id, windows),
         )
 
-    def _correction(self, area_id: str | None, windows: list[str]) -> light.Correction:
+    def _correction(
+        self, area_id: str | None, windows: list[list[int]]
+    ) -> light.Correction:
         """Return what was measured in a room, if its windows are still the same."""
         room = self.rooms.get(area_id or "")
-        if room is None or "light" not in room or set(room["windows"]) != set(windows):
+        if (
+            room is None
+            or "light" not in room
+            or room["windows"] != sorted(windows)
+        ):
             return light.Correction()
         found = room["light"]
         return light.Correction(
@@ -598,7 +646,10 @@ class PlantManager:
         room = self._room(key)
         if room is None or self._readings.get(key, Reading()).lux is not None:
             return None
-        return room_logic.window_light(room["windows"], self.hass.config.latitude)
+        return room_logic.window_light(
+            [faces for _, faces in room["windows"]],
+            self.hass.config.latitude,
+        )
 
     def _spot_warmth(self, key: str) -> float:
         """Return how much warmer than the room the pot is where it stands."""
@@ -756,6 +807,16 @@ class PlantManager:
         due = self.next_watering(key)
         return "good" if due and dt_util.now().date() < due else "thirsty"
 
+    def soaked(self, key: str) -> int | None:
+        """Return for how many days the soil stays too wet, unless that was read."""
+        plant = self.plants[key]
+        now = dt_util.utcnow().timestamp()
+        if key not in self._pots or now < plant["soaked_until"]:
+            return None
+        slower = min(1.0, max(logic.SOAKED_SLOWEST, self.demand(key)))
+        days = logic.SOAKED_DAYS[plant["watering"]] / slower
+        return logic.soaked(self._pots[key], now, days)
+
     def moisture(self, key: str) -> float | None:
         """Return the moisture in percent of the pot's own scale."""
         if (pot := self._pots.get(key)) is None:
@@ -845,7 +906,18 @@ class PlantManager:
         # So that the hints come exactly outside of what the person set.
         low = own["min"] + room_logic.COOL_BELOW
         high = own["max"] - room_logic.HOT_ABOVE
-        return {"soil": [own["min"], low, high], "light": own["light"], "air": "dry"}
+        air = own.get("air", "dry")
+        return {"soil": [own["min"], low, high], "light": own["light"], "air": air}
+
+    @staticmethod
+    def _noticed(plant: Plant, now: float) -> dict[str, Any] | None:
+        """Return the watering that was noticed today, as the page shows it."""
+        if (noticed := plant["noticed"]) is None:
+            return None
+        at = dt_util.parse_datetime(noticed["at"])
+        if at is None or now - at.timestamp() > NOTICED_FOR.total_seconds():
+            return None
+        return {"at": noticed["at"], "enough": noticed["enough"]}
 
     def history(self, key: str) -> list[list[float]]:
         """Return the hourly moisture."""
@@ -878,6 +950,8 @@ class PlantManager:
             "interval": None if pot else self.interval(plant),
             "next": due.isoformat() if due else None,
             "last_watered": plant["last_watered"],
+            "noticed": self._noticed(plant, now),
+            "soaked": self.soaked(key),
             "room": self._room_dict(key),
             "calibrating_since": pot.calibrating_since if pot else None,
             "calibration_failed": pot.calibration_failed if pot else False,
@@ -990,6 +1064,8 @@ class PlantManager:
             interval=interval,
             sensor=sensor,
             last_watered=now.isoformat() if watered else None,
+            noticed=None,
+            soaked_until=0,
             used=0.0,
             counted_at=now.timestamp(),
             due=None,
@@ -1076,14 +1152,12 @@ class PlantManager:
         await self._async_changed()
 
     async def async_set_room(
-        self, area_id: str, windows: list[str], heating: str
+        self, area_id: str, windows: list[list[int]], heating: str
     ) -> None:
         """Remember the windows and the heating of a room."""
         self._check_area(area_id)
         before = self.rooms.get(area_id)
-        room = Room(
-            windows=[w for w in room_logic.WINDOWS if w in windows], heating=heating
-        )
+        room = Room(windows=sorted(windows), heating=heating)
         if before and before["windows"] == room["windows"]:
             if "light" in before:
                 room["light"] = before["light"]
@@ -1116,12 +1190,30 @@ class PlantManager:
         plant = self._plant(key)
         now = dt_util.utcnow()
         plant["last_watered"] = now.isoformat()
+        plant["noticed"] = None
         self._start_counting(plant)
         if (pot := self._pots.get(key)) is not None:
             if pot.wet is None:
                 logic.start_calibration(pot, now.timestamp())
             else:
                 logic.mute(pot, now.timestamp())
+        await self._async_changed()
+
+    async def async_not_watered(self, key: str) -> None:
+        """Nobody watered the plant, the sensor was wrong."""
+        plant = self._plant(key)
+        if (noticed := plant["noticed"]) is None:
+            return
+        plant["noticed"] = None
+        if noticed["enough"]:
+            plant["last_watered"] = noticed["before"]
+            self._start_counting(plant)
+        await self._async_changed()
+
+    async def async_soaked_seen(self, key: str) -> None:
+        """Somebody read the warning about wet soil."""
+        until = dt_util.utcnow() + SOAKED_AGAIN
+        self._plant(key)["soaked_until"] = until.timestamp()
         await self._async_changed()
 
     async def async_recalibrate(self, key: str) -> None:

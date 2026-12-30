@@ -14,14 +14,16 @@ Hier steht, wie Blattwerk zu seinen Werten kommt, was belegt ist und was geschä
 | Schneiden, Umtopfen, Abwischen | Regeln der Fachseiten unten. Welche Regel für welche Pflanze gilt, ist nach Pflanzengruppe zugeordnet, nicht einzeln belegt |
 | Tipps, Dünger, Erde | Fachwissen, gestützt auf die allgemeinen Pflegeseiten. Nicht jeder Satz ist einzeln belegt |
 | Wie stark der Raum das Gießen verschiebt | Eigene, vorsichtige Schätzung |
+| Ab wann ein Topf als gegossen oder zu nass gilt | Eigene, vorsichtige Schätzung |
 | Wie viel direkte Sonne eine Pflanze verträgt | Eigene, vorsichtige Schätzung |
 
 ## Wie das Licht berechnet wird
 
 1. Aus Standort und Datum folgt, wo die Sonne steht und wie hell der Himmel ist. Gerechnet wird mit einem üblichen Tag: 40 % fast klar, 60 % bedeckt.
-2. Aus Himmelsrichtung, Abstand und Seitenversatz folgt, wie viel Himmel und Sonne eine Pflanze durch das Fenster sieht. Angenommen sind ein Raum von 4 × 4 Metern, ein Fenster von 1,3 × 1,4 Metern in der Wandmitte, Doppelglas und die übliche Umgebung mit Häusern und Bäumen.
-3. Verglichen wird der Mittelwert der hellsten acht Stunden im Sommerhalbjahr mit dem Bedarf: 270 Lux (wenig Licht), 800 (etwas Schatten), 1.600 (hell), 3.200 (viel Sonne).
-4. Zu viel direkte Sonne macht einen Platz schlechter, auch wenn die Helligkeit reicht.
+2. Aus Himmelsrichtung, Abstand und Seitenversatz folgt, wie viel Himmel und Sonne eine Pflanze durch das Fenster sieht. Angenommen sind ein Raum von 4 × 4 Metern, Fenster von 1,3 × 1,4 Metern an bis zu zwölf Stellen, Doppelglas und die übliche Umgebung mit Häusern und Bäumen.
+3. Jedes Fenster hat eine eigene von acht Himmelsrichtungen, auch an einer schrägen Wand. Der Raum selbst wird immer als Quadrat gerechnet. Ein breites Fenster zählt als mehrere nebeneinander.
+4. Verglichen wird der Mittelwert der hellsten acht Stunden im Sommerhalbjahr mit dem Bedarf: 270 Lux (wenig Licht), 800 (etwas Schatten), 1.600 (hell), 3.200 (viel Sonne).
+5. Zu viel direkte Sonne macht einen Platz schlechter, auch wenn die Helligkeit reicht.
 
 Zwei Werte der Rechnung sind so eingestellt, dass sie die Tabelle aus Illinois möglichst gut trifft: wie viel Himmel zwischen Häusern frei bleibt und wie viel Licht Wände zurückwerfen.
 
@@ -52,6 +54,24 @@ Der Sensor im Topf entscheidet, wann gegossen wird. Die Sensoren im Raum bestimm
 - CO₂, Türen, Fenster und Rollläden zählen nicht mit. Ihre Wirkung zeigt sich in Temperatur, Feuchte und Licht.
 
 Die Stärke dieser Einflüsse ist eine vorsichtige eigene Schätzung, keine Messung.
+
+## Wie Blattwerk Gießen und Nässe erkennt
+
+**Gegossen:** Die Feuchte steigt innerhalb von sechs Stunden deutlich, mindestens um 15 % der Topfskala und um 4 Punkte des Sensors, und bleibt 20 Minuten oben. Liegt der Topf danach nicht klar über der Gießgrenze, war es zu wenig.
+
+**Zu nass:** Der Topf erreicht 85 % seiner Skala und fällt so lange nicht unter 80 %:
+
+| Gießen, wenn die Erde … | Warnung nach |
+|---|---|
+| ganz oder oben trocken ist | 7 Tagen |
+| leicht feucht ist | 10 Tagen |
+| noch gut feucht ist | 14 Tagen |
+
+Braucht die Pflanze gerade wenig Wasser, zum Beispiel in der Winterruhe, dauert es bis zu 1,4-mal so lange. Alle Zahlen hier sind eigene Schätzungen und noch nicht in echter Erde geprüft.
+
+## Werte aus dem Open Plantbook
+
+Das [Open Plantbook](https://open.plantbook.io) ist eine freie Sammlung, die Blattwerk nicht prüft. Licht und Temperatur kommen von dort. Wie trocken die Erde werden darf, leitet Blattwerk nur grob aus der kleinsten Bodenfeuchte ab, das Düngen ist geraten. Du kannst alles vor dem Speichern ändern.
 
 ## Wann welche Pflege ansteht
 

@@ -15,6 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import care, logic, measuring, phone, plan, reminders, room_logic
 from .const import DOMAIN, SIGNAL_CHANGED
+from .plantbook import PlantbookError
 from .plants import PlantError, PlantManager
 
 type _Handler = Callable[[PlantManager, dict[str, Any]], Awaitable[Any]]
@@ -23,7 +24,11 @@ _NAME = vol.All(str, vol.Length(max=80))
 _WATERING = vol.In(logic.WATERING)
 _SPOT = vol.Any(None, vol.In(room_logic.SPOTS))
 _CELL = vol.Any(None, vol.All(int, vol.Range(min=0, max=plan.CELLS - 1)))
-_WINDOWS = [vol.In(room_logic.WINDOWS)]
+# Spot and direction of every window, no spot twice.
+_WINDOWS = vol.All(
+    [vol.ExactSequence([vol.In(range(plan.WINDOWS)), vol.In(plan.FACES)])],
+    lambda windows: [list(window) for window in dict(windows).items()],
+)
 _THRESHOLD = vol.Any(None, vol.All(int, vol.Range(min=5, max=90)))
 _INTERVAL = vol.Any(None, vol.All(int, vol.Range(min=1, max=60)))
 
@@ -37,6 +42,8 @@ def _own(value: Any) -> Any:
             vol.Required("feed"): vol.All(int, vol.Range(min=0, max=26)),
             vol.Required("min"): vol.All(int, vol.Range(min=0, max=35)),
             vol.Required("max"): vol.All(int, vol.Range(min=10, max=45)),
+            vol.Optional("air"): vol.In(room_logic.AIR_NEEDED),
+            vol.Optional("book"): vol.All(str, vol.Length(max=100)),
         }
     )(value)
     if value["max"] - value["min"] < 10:
@@ -65,6 +72,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_catalog,
         ws_history,
         ws_water,
+        ws_not_watered,
+        ws_soaked_seen,
         ws_sensors,
         ws_add,
         ws_update,
@@ -83,6 +92,10 @@ def async_register(hass: HomeAssistant) -> None:
         ws_automations,
         ws_measure,
         ws_measure_stop,
+        ws_book_connect,
+        ws_book_disconnect,
+        ws_book_search,
+        ws_book_plant,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -105,7 +118,7 @@ def _command(
                 return
             try:
                 result = await func(manager, msg)
-            except PlantError as err:
+            except (PlantError, PlantbookError) as err:
                 connection.send_error(msg["id"], err.reason, "")
             else:
                 connection.send_result(msg["id"], result)
@@ -141,6 +154,7 @@ def ws_subscribe(
             and {key: manager.house[key] for key in ("time", "phones")},
             "reminders": [dict(item) for item in manager.reminders.values()],
             "measuring": manager.measuring.as_dict(),
+            "book": manager.book.connected,
         }
         if data != last:
             last = deepcopy(data)
@@ -175,6 +189,18 @@ async def ws_history(manager: PlantManager, msg: dict[str, Any]) -> Any:
 async def ws_water(manager: PlantManager, msg: dict[str, Any]) -> None:
     """Somebody watered the plant."""
     await manager.async_water(msg["plant"])
+
+
+@_command("not_watered", {vol.Required("plant"): str}, admin=False)
+async def ws_not_watered(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Take back a watering that Blattwerk noticed by itself."""
+    await manager.async_not_watered(msg["plant"])
+
+
+@_command("soaked_seen", {vol.Required("plant"): str}, admin=False)
+async def ws_soaked_seen(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Somebody read the warning about wet soil."""
+    await manager.async_soaked_seen(msg["plant"])
 
 
 @_command("sensors", {})
@@ -380,3 +406,35 @@ async def ws_measure(manager: PlantManager, msg: dict[str, Any]) -> None:
 async def ws_measure_stop(manager: PlantManager, msg: dict[str, Any]) -> None:
     """Cancel measuring or put the result away."""
     await manager.async_stop_measuring()
+
+
+@_command(
+    "book_connect",
+    {
+        vol.Required("client_id"): vol.All(str, vol.Length(min=1, max=200)),
+        vol.Required("client_secret"): vol.All(str, vol.Length(min=1, max=300)),
+    },
+)
+async def ws_book_connect(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Connect the Open Plantbook with an account."""
+    await manager.book.async_connect(msg["client_id"], msg["client_secret"])
+    manager.async_notify()
+
+
+@_command("book_disconnect", {})
+async def ws_book_disconnect(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Forget the account."""
+    await manager.book.async_disconnect()
+    manager.async_notify()
+
+
+@_command("book_search", {vol.Required("text"): vol.All(str, vol.Length(min=3, max=80))})
+async def ws_book_search(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Search a plant in the Open Plantbook."""
+    return await manager.book.async_search(msg["text"])
+
+
+@_command("book_plant", {vol.Required("pid"): vol.All(str, vol.Length(min=1, max=100))})
+async def ws_book_plant(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return a plant of the Open Plantbook."""
+    return await manager.book.async_plant(msg["pid"])

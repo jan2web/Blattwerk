@@ -1,19 +1,52 @@
 import { html, nothing, svg } from 'lit';
-import { SIDES, moveCell } from './model.js';
+import { joined, layoutOf, moveCell } from './model.js';
 
 const FIELD = 36;
 const X = 52;
-const Y = 24;
+const Y = 34;
+const SIZE = 288;
 const LEAF = 'M5 19c0-8 5-13 14-14 0 9-4 14-11 14zM5 19c2-4 5-7 9-9';
 const COLORS = { perfect: ['#a8d8bd', 0.62], good: ['#a8d8bd', 0.34], much_sun: ['#f3b98a', 0.42], burning: ['#f2948f', 0.5], dark: ['#ffffff', 0.06], too_dark: ['#ffffff', 0.02] };
-const WALLS = { n: [X + 96, Y - 4, 96, 8], s: [X + 96, Y + 284, 96, 8], e: [X + 284, Y + 96, 8, 96], w: [X - 4, Y + 96, 8, 96] };
+
+// The box of windows side by side on their wall: [x, y, width, height].
+function box(spots, thick) {
+  const wall = Math.floor(spots[0] / 3);
+  const from = 10 + (spots[0] % 3) * 92;
+  const long = 84 + (spots.length - 1) * 92;
+  const back = SIZE - from - long;
+  return [
+    [X + from, Y - thick / 2, long, thick],
+    [X + SIZE - thick / 2, Y + from, thick, long],
+    [X + back, Y + SIZE - thick / 2, long, thick],
+    [X - thick / 2, Y + back, thick, long],
+  ][wall];
+}
+
+// The middle of a window, moved out of the room or into it.
+function beside(spots, out) {
+  const [x, y, width, height] = box(spots, 0);
+  const [right, down] = [[0, -1], [1, 0], [0, 1], [-1, 0]][Math.floor(spots[0] / 3)];
+  return [x + width / 2 + right * out, y + height / 2 + down * out];
+}
+
+const rect = ([x, y, width, height], fill, className = nothing) => svg`<rect class=${className} x=${x} y=${y} width=${width} height=${height} rx="5" fill=${fill}></rect>`;
+const button = (spots, thick, label, action, role = 'button', checked = nothing) => {
+  const [x, y, width, height] = box(spots, thick);
+  const press = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    action();
+  };
+  return svg`<rect class="spot" x=${x} y=${y} width=${width} height=${height} rx="14" fill="transparent" tabindex="0" role=${role} aria-checked=${checked} aria-label=${label} @click=${action} @keydown=${press}></rect>`;
+};
+const walls = () => svg`<rect x=${X} y=${Y} width=${SIZE} height=${SIZE} rx="20" fill="#ffffff08" stroke="#ffffff3d" stroke-width="2.5"></rect>`;
 
 /** The room from above. With `pick` the plant can be moved by tapping or with the arrow keys. */
 export function plan({ t, windows, cells, cell = null, label, pick }) {
   const tap = (event) => {
-    const box = event.currentTarget.getBoundingClientRect();
+    const frame = event.currentTarget.getBoundingClientRect();
     const at = (value) => Math.max(0, Math.min(7, Math.floor(value / FIELD)));
-    pick(at(((event.clientY - box.top) / box.height) * 336 - Y) * 8 + at(((event.clientX - box.left) / box.width) * 392 - X));
+    pick(at(((event.clientY - frame.top) / frame.height) * 356 - Y) * 8 + at(((event.clientX - frame.left) / frame.width) * 392 - X));
   };
   const press = (event) => {
     const next = moveCell(cell, event.key);
@@ -21,12 +54,39 @@ export function plan({ t, windows, cells, cell = null, label, pick }) {
     event.preventDefault();
     if (next !== cell) pick(next);
   };
-  return html`<svg class="plan ${pick ? 'live' : ''}" viewBox="0 0 392 336" role=${pick ? 'application' : 'img'} tabindex=${pick ? 0 : nothing} aria-label="${t.planLabel} ${label}" @click=${pick ? tap : nothing} @keydown=${pick ? press : nothing}>
-    <rect x=${X} y=${Y} width="288" height="288" rx="20" fill="#ffffff08" stroke="#ffffff3d" stroke-width="2.5"></rect>
+  const groups = joined(windows);
+  // Walls without a window get their letter only if the room is not slanted.
+  const { top, own } = layoutOf(windows);
+  const bare = top === null || Object.keys(own).length ? [] : [0, 1, 2, 3].filter((wall) => !windows.some(([spot]) => Math.floor(spot / 3) === wall)).map((wall) => ({ spots: [wall * 3 + 1], faces: (top + wall * 90) % 360 }));
+  return html`<svg class="plan ${pick ? 'live' : ''}" viewBox="0 0 392 356" role=${pick ? 'application' : 'img'} tabindex=${pick ? 0 : nothing} aria-label="${t.planLabel} ${label}" @click=${pick ? tap : nothing} @keydown=${pick ? press : nothing}>
+    ${walls()}
     ${windows.length ? cells?.map(({ kind }, n) => svg`<rect x=${X + (n % 8) * FIELD + 1.5} y=${Y + Math.floor(n / 8) * FIELD + 1.5} width="33" height="33" rx="9" fill=${COLORS[kind][0]} opacity=${COLORS[kind][1]}></rect>`) : nothing}
-    ${SIDES.map((side) => svg`<rect x=${WALLS[side][0]} y=${WALLS[side][1]} width=${WALLS[side][2]} height=${WALLS[side][3]} rx="4" fill=${windows.includes(side) ? '#f0cf8a' : '#ffffff24'}></rect>`)}
-    <g text-anchor="middle"><text x="196" y="13">${t.sides.n}</text><text x="196" y="332">${t.sides.s}</text><text transform="translate(362 168) rotate(90)">${t.sides.e}</text><text transform="translate(34 168) rotate(-90)">${t.sides.w}</text></g>
+    ${groups.map(({ spots }) => rect(box(spots, 11), '#f0cf8a'))}
+    <g text-anchor="middle">${[...groups, ...bare].map(({ spots, faces }) => { const [x, y] = beside(spots, 22); return svg`<text x=${x} y=${y + 5}>${t.short[faces / 45]}</text>`; })}</g>
     ${cell === null ? nothing : svg`<g class="pin" style="transform:translate(${X + (cell % 8) * FIELD + 18}px,${Y + Math.floor(cell / 8) * FIELD + 18}px)"><circle r="19" fill="#f3f2ef"></circle><path transform="translate(-11 -11) scale(.92)" d=${LEAF} fill="none" stroke="#181b22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></g>`}
+  </svg>`;
+}
+
+/** An empty room in which one taps where the windows are. */
+export function drawing({ t, windows, toggle }) {
+  const chosen = windows.map(([spot]) => spot);
+  return html`<svg class="plan" viewBox="0 0 392 356" role="group" aria-label=${t.planLabel}>
+    ${walls()}
+    ${t.spotNames.map((_, spot) => (chosen.includes(spot) ? nothing : rect(box([spot], 8), '#ffffff2e')))}
+    ${joined(windows).map(({ spots }) => rect(box(spots, 11), '#f0cf8a', 'window'))}
+    ${t.spotNames.map((name, spot) => button([spot], 54, name, () => toggle(spot), 'checkbox', String(chosen.includes(spot))))}
+    ${chosen.length ? nothing : svg`<text x="196" y="184" text-anchor="middle">${t.drawHere}</text>`}
+  </svg>`;
+}
+
+/** The room with the one window that is meant in red. With `choose` another one can be taken. */
+export function pointing({ t, windows, spot, choose }) {
+  const groups = joined(windows);
+  return html`<svg class="plan small" viewBox="14 -4 364 364" role=${choose ? 'group' : 'img'} aria-label="${t.planLabel} ${t.spotNames[spot]}">
+    ${walls()}
+    ${groups.map(({ spots }) => (spots.includes(spot) ? rect(box(spots, 18), '#f2948f') : rect(box(spots, 11), '#ffffff59')))}
+    <g text-anchor="middle">${groups.map(({ spots, faces }) => { if (faces === null) return nothing; const [x, y] = beside(spots, -34); return svg`<text class=${spots.includes(spot) ? 'here' : ''} x=${x} y=${y + 10}>${t.short[faces / 45]}</text>`; })}</g>
+    ${choose ? groups.filter(({ spots }) => !spots.includes(spot)).map(({ spots }) => button(spots, 96, t.takeWindow(t.spotNames[spots[0]]), () => choose(spots[0]))) : nothing}
   </svg>`;
 }
 

@@ -8,7 +8,7 @@ Your plants tell you when they need water. Blattwerk is an integration for Home 
 
 | What to do today | The best place | Light and water |
 |---|---|---|
-| ![List for today: water the Monstera, wipe leaves, and the next days](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list.jpg) | ![Room from above: green squares are good places, the plant stands on a perfect one](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/place.jpg) | ![Light at the place for every month and the soil moisture curve](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant.jpg) |
+| ![List for today: the peace lily has been watered, water the Monstera, wipe leaves, and the next days](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list.jpg) | ![Room from above: green squares are good places, the plant stands on a perfect one](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/place.jpg) | ![Light at the place for every month and the soil moisture curve](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant.jpg) |
 
 The pictures show made-up plants. The page speaks English and German.
 
@@ -19,10 +19,14 @@ The pictures show made-up plants. The page speaks English and German.
 
 - **One list for today:** watering, feeding, pruning, repotting, wiping leaves. You tick off what is done. The next days are listed below.
 - **Message to your phone:** at the time you enter, and only when there is something to do. You can tap "Watered" right in the message. This needs the Home Assistant Companion App.
-- **The best place:** once per room you say where the windows are and how it is heated. Blattwerk then calculates the light for every place and the whole year, and suggests the best one.
+- **Notices watering:** the sensor sees that you have watered and ticks it off. If it was too little, Blattwerk says so.
+- **Soil too wet:** if a pot stays as wet as freshly watered for days, Blattwerk warns you and says what helps.
+- **The best place:** once per room you tap where the windows are and which way they face, for example south-west. Blattwerk then calculates the light for every place and the whole year, and suggests the best one.
+- **Compass:** the phone can measure the direction at the window itself if you open Home Assistant over https. Otherwise the compass app helps.
 - **Measure the light:** put a light sensor or motion sensor next to the plant for three days. After that the calculation fits the whole room. Blattwerk can pause automations that depend on the device and switch them on again afterwards.
 - **283 plants:** house plants and herbs with a care guide. Search by English, German or botanical name. [All plants, their best place and sources to read on](https://github.com/jan2web/Blattwerk/blob/main/docs/plants.md)
 - **Your own plants and reminders:** if a plant is missing in the catalogue, add it with your own values. Reminders such as "Turn the pot" come on the day and at the time you choose.
+- **Search in the Open Plantbook:** this free collection on the internet fills in the values of your own plant. You need a free account there.
 - **Every pot is calibrated:** 100% means freshly watered, 0% means dry.
 - **The room counts:** temperature, humidity and light decide how fast a pot dries. Blattwerk warns you when it is much too cold, too hot, too damp or too dry.
 - **Without a sensor:** the plant is watered by calendar, faster or slower depending on the room.
@@ -38,7 +42,7 @@ You need Home Assistant 2026.12 or newer.
 [![Open Blattwerk in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jan2web&repository=Blattwerk&category=integration)
 
 1. Click the button. Without it: Settings → Marketplace → "Add from link", enter `https://github.com/jan2web/Blattwerk` and choose "Integration".
-2. Install the newest beta. If you are not offered one, allow pre-releases for Blattwerk first.
+2. Install Blattwerk. Then turn on the switch **Pre-release** for Blattwerk in the Marketplace. Without it you only see a string of letters and digits instead of the version number, as long as there is no finished version. The switch is disabled at first: you find it under Settings → Devices & services → Marketplace at the device "Blattwerk", where you have to enable it before you can turn it on.
 3. Restart Home Assistant.
 4. Go to Settings → Devices & services → Add integration and choose "Blattwerk". Say how your home is heated.
 
@@ -53,7 +57,7 @@ Copy the folder `custom_components/blattwerk` to `/config/custom_components/`, t
 
 1. Open Blattwerk in the sidebar. Enter the time for messages and choose the phones.
 2. Search for your plant and choose the sensor in the pot. Every sensor with the device class `moisture` and the unit `%` is listed.
-3. Choose the room. The first time, Blattwerk asks about windows and heating.
+3. Choose the room. The first time, you tap where the windows are, which way one of them faces and how the room is heated. Blattwerk works out the other directions. If a wall is slanted, you change only that one window.
 4. Put the plant at the suggested place, or tap where it stands.
 5. Water it well once and tap **Just watered**. With a sensor the pot is calibrated after six hours.
 
@@ -63,12 +67,15 @@ After that you only have to water and tick things off.
 
 - **Water** appears when the soil was drier than the limit for six hours. You can change the limit for every plant.
 - After you mark a plant with a sensor as watered, Blattwerk stays quiet about it for 24 hours. Without a sensor, the days start counting again.
+- **Watering it noticed by itself** stays on the page for up to 18 hours. "Not right" takes it back.
+- **Too wet** means one to two weeks depending on the plant, a little longer in winter. These are cautious estimates.
 - **Really dry:** if the moisture hardly changes for three days and is below 40%, that counts as 0%. Dry soil still reads more than air.
 - Calibrate again after repotting.
 - Everybody sees the page, can water and tick off care. Only administrators can set up, change and delete.
 - The data is stored in `/config/.storage/blattwerk` and is part of your backups. The file stays when you remove the integration.
 - **Sensors in the room:** Blattwerk uses the sensors of the area the plant is in: temperature, humidity, illuminance and the thermostat. The sensor in the pot still decides. A temperature sensor on the same probe counts as the temperature of the soil.
 - **The calculated light is an estimate.** Blattwerk knows neither the tree in front of the window nor the curtains. That is why measuring is worth it, best with a second light sensor outdoors.
+- **Open Plantbook:** Blattwerk only asks there when you tap the search, and only sends the search text, the plant you chose and the language. Blattwerk has not checked those values.
 - Without the Companion App you see everything on the page, just without a message.
 
 ## Read on
@@ -87,11 +94,6 @@ All limits are starting values. Those pages say which values rest on sources and
 | Moisture | percent on the scale of the pot, only with a sensor |
 | Next watering | date, with a sensor an estimate |
 | Watered | button |
-
-## Planned
-
-- Noticing the watering by itself, a warning when the soil stays too wet
-- Search in the Open Plantbook
 
 ## Development
 

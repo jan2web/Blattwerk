@@ -53,8 +53,6 @@ SPOT_AFTER = {
 }
 NORMAL_TEMPERATURE = 21.0
 
-# Where the windows of a room can face.
-WINDOWS = ("n", "e", "s", "w")
 # How much light they give: 3 sun at noon, 2 sun in the morning or evening,
 # 1 no sun, 0 no window. Used only without a light sensor. The factors for the
 # water a plant needs are a cautious choice of Blattwerk, not measured values.
@@ -96,15 +94,17 @@ def heating_season(month: int, latitude: float) -> bool:
     return month >= 10 or month <= 4 if latitude >= 0 else 4 <= month <= 10
 
 
-def window_light(windows: list[str] | None, latitude: float) -> int | None:
+def window_light(directions: list[int] | None, latitude: float) -> int | None:
     """Return how much light the best window gives. None: the windows are unknown."""
-    if windows is None:
+    if directions is None:
         return None
-    if not windows:
+    if not directions:
         return NO_WINDOW
-    if ("s" if latitude >= 0 else "n") in windows:
+    noon = 180 if latitude >= 0 else 0
+    away = min(abs((facing - noon + 180) % 360 - 180) for facing in directions)
+    if away <= 45:
         return SUN_AT_NOON
-    return SUN_LOW if {"e", "w"} & set(windows) else NO_SUN
+    return SUN_LOW if away <= 90 else NO_SUN
 
 
 def spot_warmth(spot: str | None, climate: Climate, *, heated: bool) -> float:

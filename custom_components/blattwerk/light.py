@@ -29,8 +29,6 @@ from math import (
 )
 from statistics import median
 
-AZIMUTH = {"n": 0, "e": 90, "s": 180, "w": 270}
-
 # Lumen per watt of daylight.
 EFFICACY = 110
 # A typical day: 40 % nearly clear, 60 % overcast. Cloud cover in eighths.

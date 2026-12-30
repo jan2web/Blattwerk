@@ -14,14 +14,16 @@ This page says how Blattwerk gets its values, what rests on sources and what is 
 | Pruning, repotting, wiping | Rules from the pages below. Which rule applies to which plant was decided by plant group, not proven one by one |
 | Tips, food, soil mix | Expert knowledge based on the general care pages. Not every sentence has its own source |
 | How much the room shifts watering | Our own, cautious estimate |
+| When a pot counts as watered or too wet | Our own, cautious estimate |
 | How much direct sun a plant can take | Our own, cautious estimate |
 
 ## How the light is calculated
 
 1. Location and date give the position of the sun and the brightness of the sky, for a common day: 40% nearly clear, 60% overcast.
-2. Direction, distance and offset give how much sky and sun a plant sees through the window. Assumed are a room of 4 × 4 metres, a window of 1.3 × 1.4 metres in the middle of the wall, double glazing and common surroundings with houses and trees.
-3. The mean of the brightest eight hours in the warm half of the year is compared with the need: 270 lux (little light), 800 (some shade), 1,600 (bright), 3,200 (full sun).
-4. Too much direct sun makes a place worse, even if it is bright enough.
+2. Direction, distance and offset give how much sky and sun a plant sees through the window. Assumed are a room of 4 × 4 metres, windows of 1.3 × 1.4 metres at up to twelve spots, double glazing and common surroundings with houses and trees.
+3. Every window has its own of eight directions, also in a slanted wall. The room itself is always calculated as a square. A wide window counts as several side by side.
+4. The mean of the brightest eight hours in the warm half of the year is compared with the need: 270 lux (little light), 800 (some shade), 1,600 (bright), 3,200 (full sun).
+5. Too much direct sun makes a place worse, even if it is bright enough.
 
 Two values are fitted so that the result meets the table from Illinois as well as possible: how much sky is left between houses, and how much light the walls return.
 
@@ -50,6 +52,24 @@ The sensor in the pot decides when to water. The sensors in the room set the pac
 - Without humidity Blattwerk assumes 50%.
 - The room changes the pace to 60 to 160% at most. In winter rest it is halved.
 - CO₂, doors, windows and blinds do not count. Their effect shows in temperature, humidity and light.
+
+## How Blattwerk notices watering and wet soil
+
+**Watered:** the moisture rises clearly within six hours, by at least 15% of the scale of the pot and 4 points of the sensor, and stays up for 20 minutes. If the pot is not clearly above the watering limit afterwards, it was too little.
+
+**Too wet:** the pot reaches 85% of its scale and does not fall below 80% for this long:
+
+| Water when the soil … | Warning after |
+|---|---|
+| is dry throughout or on top | 7 days |
+| is slightly moist | 10 days |
+| is still quite moist | 14 days |
+
+If the plant needs little water at the moment, for example in winter rest, it takes up to 1.4 times as long. All numbers here are our own estimates and have not been checked in real soil yet.
+
+## Values from the Open Plantbook
+
+The [Open Plantbook](https://open.plantbook.io) is a free collection that Blattwerk does not check. Light and temperature come from there. How dry the soil may get is only roughly derived from the lowest soil moisture, and feeding is a guess. You can change everything before saving.
 
 ## When care is due
 

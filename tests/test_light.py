@@ -10,7 +10,9 @@ from random import Random
 import pytest
 
 from custom_components.blattwerk import light
-from custom_components.blattwerk.light import AZIMUTH, Sample, Window
+from custom_components.blattwerk.light import Sample, Window
+
+AZIMUTH = {"n": 0, "e": 90, "s": 180, "w": 270}
 
 SPECIES = json.loads(
     Path(light.__file__).with_name("catalog.json").read_text(encoding="utf-8")
