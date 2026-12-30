@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import date, datetime, timedelta
-from typing import Any, TypedDict
+from datetime import date, datetime, time, timedelta
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
@@ -29,6 +29,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
+    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.helpers.start import async_at_started
@@ -36,7 +37,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.uuid import random_uuid_hex
 
-from . import logic, room_logic
+from . import care, light, logic, measuring, phone, plan, reminders, room_logic
 from .catalog import Species
 from .const import (
     CONF_HEATING,
@@ -51,6 +52,8 @@ TICK = timedelta(minutes=10)
 SAVE_DELAY = 60
 # A plant with a sensor remembers for so long how fast its room usually dries.
 USUAL_OVER = timedelta(days=3)
+# After a restart the message of the day is still worth sending for so long.
+LATE = timedelta(hours=3)
 
 
 class PlantError(Exception):
@@ -60,6 +63,32 @@ class PlantError(Exception):
         """Remember the reason."""
         super().__init__(reason)
         self.reason = reason
+
+
+class Own(TypedDict):
+    """What a person set for a plant that is not in the catalogue.
+
+    When to water it is in `threshold` and `interval` of the plant.
+    """
+
+    picture: str
+    light: str
+    # Weeks between two feeds, 0 for never.
+    feed: int
+    # The temperatures it can stand.
+    min: int
+    max: int
+
+
+# For plants of the first betas that were added without the catalogue.
+OWN = Own(picture="eche", light="half", feed=4, min=12, max=30)
+
+
+class Place(TypedDict):
+    """A place on the plan of a room. It means nothing in another room."""
+
+    area_id: str
+    cell: int
 
 
 class Plant(TypedDict):
@@ -81,8 +110,39 @@ class Plant(TypedDict):
     due: str | None
     # Where it stands, one of room_logic.SPOTS.
     spot: str | None
+    place: Place | None
+    # Only for plants that are not in the catalogue.
+    own: Own | None
+    # The day it was added. None: before Blattwerk knew about care.
+    added: str | None
+    # The last day of every task of care.TASKS.
+    care: dict[str, str]
     # The memory of the pot, only with a sensor.
     pot: dict[str, Any] | None
+
+
+class Room(TypedDict):
+    """What a person told once about a room: its windows and its heating."""
+
+    windows: list[str]
+    heating: str
+    # What measuring found out: the fields of light.Correction, `share` and `at`.
+    light: NotRequired[dict[str, Any]]
+
+
+class House(TypedDict):
+    """What a person told once about messages."""
+
+    # When the phones get a message on days with something to do. None: never.
+    time: str | None
+    # Config entries of the Home Assistant app.
+    phones: list[str]
+    # The day of the last message.
+    sent: str | None
+    # What the button of the last message stands for.
+    asked: dict[str, list[str]]
+    # What was already told and is still true.
+    told: list[str]
 
 
 class PlantManager:
@@ -96,6 +156,12 @@ class PlantManager:
         self.entry = entry
         self.catalog = catalog
         self.plants: dict[str, Plant] = {}
+        # By area ID, only the rooms that were set up.
+        self.rooms: dict[str, Room] = {}
+        # None: nobody was asked yet.
+        self.house: House | None = None
+        self.reminders: dict[str, reminders.Reminder] = {}
+        self.measuring = measuring.Measuring(self, None)
         self._pots: dict[str, logic.Pot] = {}
         self._rooms = Rooms(hass)
         self._readings: dict[str, Reading] = {}
@@ -110,12 +176,21 @@ class PlantManager:
 
     async def async_start(self) -> None:
         """Load the plants and start listening."""
-        for plant in (await self._store.async_load() or {}).get("plants", []):
+        stored = await self._store.async_load() or {}
+        self.rooms = stored.get("rooms", {})
+        self.house = stored.get("house")
+        self.reminders = {item["id"]: item for item in stored.get("reminders", [])}
+        self.measuring = measuring.Measuring(self, stored.get("measuring"))
+        for plant in stored.get("plants", []):
             pot = plant["pot"]
             if "counted_at" not in plant:
                 # Stored by the first beta, which knew the last watering only.
                 self._start_counting(plant)
             plant.setdefault("spot", None)
+            plant.setdefault("place", None)
+            plant.setdefault("added", None)
+            plant.setdefault("care", {})
+            plant.setdefault("own", None if plant["species"] else Own(**OWN))
             self.plants[plant["id"]] = plant
             if pot is not None:
                 self._pots[plant["id"]] = logic.Pot(**pot)
@@ -124,6 +199,15 @@ class PlantManager:
         self._async_listen()
         self.entry.async_on_unload(
             async_track_time_interval(self.hass, self._async_tick, TICK)
+        )
+        self.entry.async_on_unload(
+            async_track_time_interval(self.hass, self.async_measure, TICK)
+        )
+        self.entry.async_on_unload(
+            async_track_time_change(self.hass, self.async_minute, second=0)
+        )
+        self.entry.async_on_unload(
+            self.hass.bus.async_listen(phone.EVENT_ACTION, self._async_tapped)
         )
         self.entry.async_on_unload(
             self.hass.bus.async_listen(
@@ -138,9 +222,9 @@ class PlantManager:
         # Before that most sensors have no value yet.
         self.entry.async_on_unload(async_at_started(self.hass, self._async_started))
 
-    @callback
-    def _async_started(self, hass: HomeAssistant) -> None:
+    async def _async_started(self, hass: HomeAssistant) -> None:
         self._read_rooms()
+        await self.measuring.async_tidy()
         self.async_notify()
 
     async def async_stop(self) -> None:
@@ -163,8 +247,16 @@ class PlantManager:
             "plants": [
                 {**plant, "pot": asdict(self._pots[key]) if plant["sensor"] else None}
                 for key, plant in self.plants.items()
-            ]
+            ],
+            "rooms": self.rooms,
+            "house": self.house,
+            "reminders": list(self.reminders.values()),
+            "measuring": self.measuring.data,
         }
+
+    async def async_save(self) -> None:
+        """Save at once."""
+        await self._store.async_save(self._data())
 
     @callback
     def async_notify(self) -> None:
@@ -176,7 +268,7 @@ class PlantManager:
         self._async_listen()
         self._read_rooms()
         self.async_notify()
-        await self._store.async_save(self._data())
+        await self.async_save()
 
     # --- Readings
 
@@ -231,7 +323,213 @@ class PlantManager:
         )
         return True
 
+    async def async_measure(self, now: datetime) -> None:
+        """Go on with measuring the light. Pausing needs the automations to be there."""
+        if not self.measuring.running or not self.hass.is_running:
+            return
+        assert self.measuring.data
+        key = self.measuring.data["plant"]
+        if (result := await self.measuring.async_tick(now)) is None:
+            self._async_save_soon()
+            self.async_notify()
+            return
+        await self._async_changed()
+        await self._async_send(
+            phone.text(
+                self.hass,
+                "measured" if result == "done" else "not_measured",
+                [self.name(key)],
+            ),
+            tag="_light",
+            path=f"/plant/{key}",
+        )
+
+    # --- Messages and reminders
+
+    async def _async_send(self, message: str, **more: Any) -> int:
+        """Send a message to all phones that were chosen."""
+        phones = self.house["phones"] if self.house else []
+        return await phone.async_send(self.hass, phones, message, **more)
+
+    async def async_minute(self, now: datetime) -> None:
+        """Send what is due at this time of the day."""
+        local = dt_util.now()
+        for reminder in list(self.reminders.values()):
+            at = dt_util.parse_datetime(reminder["next"] or "")
+            if at is None or at > local:
+                continue
+            reminder["due"] = True
+            following = reminders.next_at(dict(reminder), local)
+            reminder["next"] = following.isoformat() if following else None
+            self.async_notify()
+            await self.async_save()
+            await self._async_send(
+                reminder["text"],
+                title=self.name(reminder["plant"]),
+                tag=f"_{reminder['id']}",
+                path=f"/plant/{reminder['plant']}",
+                actions=[
+                    (phone.TICKED + reminder["id"], phone.text(self.hass, "ticked"))
+                ],
+            )
+        if self.house and self._time_passed(local):
+            self.house["sent"] = local.date().isoformat()
+            at = datetime.combine(
+                local.date(), time.fromisoformat(self.house["time"] or ""), local.tzinfo
+            )
+            message = self._message_of_the_day() if local - at < LATE else None
+            await self.async_save()
+            if message:
+                await self._async_send(message[0], actions=message[1])
+
+    def _time_passed(self, local: datetime) -> bool:
+        """Return whether the message of today is still to be sent."""
+        return bool(
+            self.house
+            and self.house["time"]
+            and self.house["sent"] != local.date().isoformat()
+            and local.time() >= time.fromisoformat(self.house["time"])
+        )
+
+    def _message_of_the_day(self) -> tuple[str, list[tuple[str, str]]] | None:
+        """Return what is to do today. None: nothing, then the phone stays silent."""
+        assert self.house
+
+        def say(kind: str, keys: list[str]) -> str:
+            return phone.text(self.hass, kind, [self.name(key) for key in keys])
+
+        parts = []
+        actions = []
+        thirsty = [key for key in self.plants if self.state(key) == "thirsty"]
+        self.house["asked"] = {}
+        if thirsty:
+            many = len(thirsty) > 1
+            parts.append(say("thirsty_many" if many else "thirsty_one", thirsty))
+            # A button of an older message must not water the plants of today.
+            token = random_uuid_hex()[:8]
+            self.house["asked"] = {token: thirsty}
+            actions.append(
+                (
+                    phone.WATERED + token,
+                    phone.text(self.hass, "watered_all" if many else "watered"),
+                )
+            )
+        # Everything else is said once, not again every day.
+        open_now: dict[str, list[str]] = {}
+        for key in self.plants:
+            kinds = [task["task"] for task in self.care(key)]
+            kinds += [
+                hint for hint in self._room_dict(key)["hints"] if hint in ("cold", "hot")
+            ]
+            if self.state(key) == "check":
+                kinds.append("check")
+            for kind in kinds:
+                open_now.setdefault(kind, []).append(key)
+        told = set(self.house["told"])
+        for kind in ("check", "cold", "hot", *care.TASKS):
+            keys = [k for k in open_now.get(kind, []) if f"{kind} {k}" not in told]
+            if keys:
+                parts.append(say(kind, keys))
+        self.house["told"] = [f"{kind} {k}" for kind in open_now for k in open_now[kind]]
+        return ("\n".join(parts), actions) if parts else None
+
+    async def _async_tapped(self, event: Event) -> None:
+        """Somebody tapped a button of a message."""
+        action = str(event.data.get("action", ""))
+        if action.startswith(phone.WATERED) and self.house:
+            keys = self.house["asked"].pop(action.removeprefix(phone.WATERED), [])
+            for key in keys:
+                # Not twice, if somebody was faster on the page.
+                if key in self.plants and self.state(key) == "thirsty":
+                    await self.async_water(key)
+        elif action.startswith(phone.TICKED):
+            key = action.removeprefix(phone.TICKED)
+            if key in self.reminders:
+                await self.async_tick_reminder(key)
+
+    async def async_set_house(self, at: str | None, phones: list[str]) -> None:
+        """Choose when which phones get a message."""
+        now = dt_util.now()
+        passed = at is not None and now.time() >= time.fromisoformat(at)
+        self.house = {
+            "asked": {},
+            "told": [],
+            **(self.house or {}),  # type: ignore[typeddict-item]
+            "time": at,
+            "phones": phones,
+            # A time that is already over counts from tomorrow on.
+            "sent": now.date().isoformat() if passed else None,
+        }
+        await self._async_changed()
+
+    async def async_test_message(self, phones: list[str]) -> int:
+        """Send a message to try it out."""
+        return await phone.async_send(
+            self.hass, phones, phone.text(self.hass, "test"), tag="_test"
+        )
+
+    async def async_set_reminder(self, key: str | None, values: dict[str, Any]) -> str:
+        """Add or change a reminder."""
+        self._plant(values["plant"])
+        if key is not None and key not in self.reminders:
+            raise PlantError("no_reminder")
+        if not (text := values["text"].strip()):
+            raise PlantError("no_text")
+        first = reminders.next_at(values, dt_util.now())
+        if first is None:
+            raise PlantError("past")
+        key = key or random_uuid_hex()
+        self.reminders[key] = {
+            **values,  # type: ignore[typeddict-item]
+            "id": key,
+            "text": text,
+            "due": False,
+            "next": first.isoformat(),
+        }
+        await self._async_changed()
+        return key
+
+    async def async_tick_reminder(self, key: str) -> None:
+        """A reminder is done until the next time."""
+        if key not in self.reminders:
+            raise PlantError("no_reminder")
+        self.reminders[key]["due"] = False
+        if self.reminders[key]["next"] is None:
+            del self.reminders[key]
+        await self._async_changed()
+
+    async def async_delete_reminder(self, key: str) -> None:
+        """Forget a reminder."""
+        self.reminders.pop(key, None)
+        await self._async_changed()
+
     # --- The room
+
+    def lamp_on(self, area_id: str) -> bool:
+        """Return whether a lamp in the room is on."""
+        return self._rooms.lamp_on(area_id)
+
+    async def async_light(
+        self, windows: list[str], need: str, area_id: str | None
+    ) -> dict[str, Any]:
+        """Return how much light every place of a room gets."""
+        return await self.hass.async_add_executor_job(
+            plan.grid,
+            windows,
+            need,
+            self.hass.config.latitude,
+            self._correction(area_id, windows),
+        )
+
+    def _correction(self, area_id: str | None, windows: list[str]) -> light.Correction:
+        """Return what was measured in a room, if its windows are still the same."""
+        room = self.rooms.get(area_id or "")
+        if room is None or "light" not in room or set(room["windows"]) != set(windows):
+            return light.Correction()
+        found = room["light"]
+        return light.Correction(
+            **{key: found[key] for key in ("sky", "sun", "spread", "days", "turned")}
+        )
 
     def _read_rooms(self, *, remember: bool = False) -> None:
         """Read the sensors around all plants."""
@@ -272,8 +570,35 @@ class PlantManager:
 
     @property
     def heating(self) -> str | None:
-        """Return how the home is heated. None: not chosen yet."""
+        """Return how most of the home is heated: the suggestion for every room."""
         return self.entry.options.get(CONF_HEATING)
+
+    def _room(self, key: str) -> Room | None:
+        """Return the room of a plant, if it was set up."""
+        device = self._device(key)
+        return self.rooms.get(device.area_id or "") if device else None
+
+    def spot(self, key: str) -> str | None:
+        """Return where the plant stands, as it fits the heating of its room."""
+        spot = self.plants[key]["spot"]
+        room = self._room(key)
+        heating = room["heating"] if room else self.heating
+        return room_logic.SPOT_AFTER.get(heating or "", {}).get(spot or "", spot)
+
+    def _cell(self, key: str) -> int | None:
+        """Return the place on the plan of the room it is in now."""
+        place = self.plants[key]["place"]
+        device = self._device(key)
+        if place is None or device is None or place["area_id"] != device.area_id:
+            return None
+        return place["cell"]
+
+    def _window(self, key: str) -> int | None:
+        """Return the light of the windows. A light sensor knows better."""
+        room = self._room(key)
+        if room is None or self._readings.get(key, Reading()).lux is not None:
+            return None
+        return room_logic.window_light(room["windows"], self.hass.config.latitude)
 
     def _spot_warmth(self, key: str) -> float:
         """Return how much warmer than the room the pot is where it stands."""
@@ -284,7 +609,7 @@ class PlantManager:
                 dt_util.now().month, self.hass.config.latitude
             )
         return room_logic.spot_warmth(
-            self.plants[key]["spot"], reading.climate, heated=heated
+            self.spot(key), reading.climate, heated=heated
         )
 
     def demand(self, key: str) -> float:
@@ -294,6 +619,7 @@ class PlantManager:
             self._daylight(),
             resting=self._resting(key),
             extra=self._spot_warmth(key),
+            window=self._window(key),
         )
 
     def _start_counting(self, plant: Plant) -> None:
@@ -361,6 +687,8 @@ class PlantManager:
     ) -> None:
         """Follow a sensor that got another entity ID."""
         old = event.data.get("old_entity_id")
+        if old:
+            self.measuring.renamed(old, event.data["entity_id"])
         for plant in self.plants.values():
             if old and plant["sensor"] == old:
                 plant["sensor"] = event.data["entity_id"]
@@ -378,6 +706,36 @@ class PlantManager:
             self.async_notify()
 
     # --- What the plants look like
+
+    def name(self, key: str) -> str:
+        """Return the name of a plant, also one that was set in Home Assistant."""
+        device = self._device(key)
+        return (device and device.name_by_user) or self.plants[key]["name"]
+
+    def needs(self, key: str) -> care.Needs:
+        """Return the care a plant needs."""
+        plant = self.plants[key]
+        if species := self.catalog.get(plant["species"] or ""):
+            return care.Needs(
+                feed=species["feed"],
+                prune=species["prune"],
+                prune_month=species.get("prune_month", 0),
+                repot=species["repot"],
+                dust=species.get("dust", False),
+                rest="rest" in species,
+            )
+        return care.Needs(feed=plant["own"]["feed"] if plant["own"] else 0)
+
+    def care(self, key: str) -> list[dict[str, Any]]:
+        """Return what is to do now besides watering."""
+        plant = self.plants[key]
+        return care.due(
+            self.needs(key),
+            dt_util.now().date(),
+            plant["care"],
+            plant["added"],
+            self.hass.config.latitude,
+        )
 
     def threshold(self, plant: Plant) -> int:
         """Return the moisture below which the plant needs water."""
@@ -445,7 +803,7 @@ class PlantManager:
         def rounded(value: float | None, digits: int = 0) -> float | None:
             return None if value is None else round(value, digits or None)
 
-        species = self.catalog.get(plant["species"] or "")
+        likes = self._likes(plant)
         resting = self._resting(key)
         extra = self._spot_warmth(key)
         guessed = (
@@ -469,15 +827,25 @@ class PlantManager:
             "resting": resting,
             "hints": room_logic.hints(
                 climate,
-                soil=species["soil"],
-                light=species["light"],
-                air=species["air"],
+                **likes,
                 resting=resting,
                 extra=extra,
+                window=self._window(key),
             )
-            if species
+            if likes
             else [],
         }
+
+    def _likes(self, plant: Plant) -> dict[str, Any] | None:
+        """Return warmth, light and air that suit a plant."""
+        if species := self.catalog.get(plant["species"] or ""):
+            return {key: species[key] for key in ("soil", "light", "air")}  # type: ignore[literal-required]
+        if (own := plant["own"]) is None:
+            return None
+        # So that the hints come exactly outside of what the person set.
+        low = own["min"] + room_logic.COOL_BELOW
+        high = own["max"] - room_logic.HOT_ABOVE
+        return {"soil": [own["min"], low, high], "light": own["light"], "air": "dry"}
 
     def history(self, key: str) -> list[list[float]]:
         """Return the hourly moisture."""
@@ -494,9 +862,12 @@ class PlantManager:
         now = dt_util.utcnow().timestamp()
         return {
             "id": key,
-            "name": (device and device.name_by_user) or plant["name"],
+            "name": self.name(key),
             "area_id": device.area_id if device else None,
-            "spot": plant["spot"],
+            "spot": self.spot(key),
+            "cell": self._cell(key),
+            "own": plant["own"],
+            "care": self.care(key),
             "species": plant["species"],
             "watering": plant["watering"],
             "sensor": plant["sensor"],
@@ -594,6 +965,10 @@ class PlantManager:
         sensor: str | None = None,
         area_id: str | None = None,
         spot: str | None = None,
+        cell: int | None = None,
+        own: Own | None = None,
+        threshold: int | None = None,
+        interval: int | None = None,
         watered: bool = False,
     ) -> str:
         """Add a plant. `watered` means: watered well just now."""
@@ -611,14 +986,18 @@ class PlantManager:
             name=name,
             species=species,
             watering=watering,
-            threshold=None,
-            interval=None,
+            threshold=threshold,
+            interval=interval,
             sensor=sensor,
             last_watered=now.isoformat() if watered else None,
             used=0.0,
             counted_at=now.timestamp(),
             due=None,
             spot=spot,
+            place=self._place(area_id, cell),
+            own=None if species else own or Own(**OWN),
+            added=dt_util.now().date().isoformat(),
+            care={},
             pot=None,
         )
         if sensor:
@@ -630,6 +1009,17 @@ class PlantManager:
         await self._async_changed()
         return key
 
+    @staticmethod
+    def _place(area_id: str | None, cell: int | None) -> Place | None:
+        return None if area_id is None or cell is None else Place(
+            area_id=area_id, cell=cell
+        )
+
+    def _check_measuring(self, key: str) -> None:
+        """The sensor lies next to the plant, so it cannot move now."""
+        if self.measuring.running and self.measuring.data["plant"] == key:  # type: ignore[index]
+            raise PlantError("measuring")
+
     async def async_update(self, key: str, changes: dict[str, Any]) -> None:
         """Change a plant. Only what is in `changes`."""
         plant = self._plant(key)
@@ -640,6 +1030,9 @@ class PlantManager:
             new["species"] = changes.get("species")
             new["watering"] = self._watering(new["species"], changes.get("watering"))
             new["threshold"] = new["interval"] = None
+            new["own"] = None if new["species"] else plant["own"] or Own(**OWN)
+        if "own" in changes and not new["species"]:
+            new["own"] = changes["own"]
         if "sensor" in changes:
             new["sensor"] = changes["sensor"]
         if new["watering"] == "calendar":
@@ -648,6 +1041,13 @@ class PlantManager:
             self._check_sensor(new["sensor"], key)
         if "area_id" in changes:
             self._check_area(changes["area_id"])
+        if "area_id" in changes or "cell" in changes:
+            device = self._device(key)
+            area_id = changes.get("area_id", device.area_id if device else None)
+            place = self._place(area_id, changes.get("cell"))
+            if place != plant["place"]:
+                self._check_measuring(key)
+            new["place"] = place
         for field in ("threshold", "interval", "spot"):
             if field in changes:
                 new[field] = changes[field]
@@ -675,21 +1075,34 @@ class PlantManager:
             devices.async_update_device(device_id, area_id=changes["area_id"])
         await self._async_changed()
 
-    async def async_set_heating(self, heating: str) -> None:
-        """Remember how the home is heated. Pots on the floor follow."""
-        self.hass.config_entries.async_update_entry(
-            self.entry, options={**self.entry.options, CONF_HEATING: heating}
+    async def async_set_room(
+        self, area_id: str, windows: list[str], heating: str
+    ) -> None:
+        """Remember the windows and the heating of a room."""
+        self._check_area(area_id)
+        before = self.rooms.get(area_id)
+        room = Room(
+            windows=[w for w in room_logic.WINDOWS if w in windows], heating=heating
         )
-        for key, plant in self.plants.items():
-            spot = plant["spot"]
-            plant["spot"] = room_logic.SPOT_AFTER[heating].get(spot or "", spot)
-            if plant["spot"] != spot:
+        if before and before["windows"] == room["windows"]:
+            if "light" in before:
+                room["light"] = before["light"]
+        elif self.measuring.running and self.measuring.data["area_id"] == area_id:  # type: ignore[index]
+            raise PlantError("measuring")
+        self.rooms[area_id] = room
+        for key in self.plants:
+            if (device := self._device(key)) and device.area_id == area_id:
                 self._usual.pop(key, None)
         await self._async_changed()
 
     async def async_delete(self, key: str) -> None:
         """Delete a plant with its device."""
         self._plant(key)
+        if self.measuring.data and self.measuring.data["plant"] == key:
+            await self.measuring.async_stop()
+        self.reminders = {
+            number: item for number, item in self.reminders.items() if item["plant"] != key
+        }
         self.plants.pop(key)
         self._pots.pop(key, None)
         self._readings.pop(key, None)
@@ -717,4 +1130,40 @@ class PlantManager:
         if key not in self._pots:
             raise PlantError("no_sensor")
         self._pots[key] = logic.Pot(last_seen=dt_util.utcnow().timestamp())
+        await self._async_changed()
+
+    async def async_care(self, items: list[tuple[str, str]]) -> None:
+        """Something else than watering was done."""
+        today = dt_util.now().date().isoformat()
+        for key, _ in items:
+            self._plant(key)
+        for key, task in items:
+            self.plants[key]["care"][task] = today
+        await self._async_changed()
+
+    async def async_start_measuring(
+        self, key: str, sensor: str, outdoors: str | None, pause: list[str]
+    ) -> None:
+        """Measure the light with a sensor that lies next to the plant."""
+        self._plant(key)
+        if self.measuring.running:
+            raise PlantError("measuring")
+        room, cell = self._room(key), self._cell(key)
+        if room is None or cell is None or not room["windows"]:
+            raise PlantError("no_place")
+        if not any(
+            found["entity_id"] == sensor and found["lux"]
+            for found in measuring.sensors(self.hass)
+        ):
+            raise PlantError("no_sensor")
+        device = self._device(key)
+        assert device and device.area_id
+        await self.measuring.async_start(
+            key, device.area_id, cell, sensor, outdoors, pause
+        )
+        await self._async_changed()
+
+    async def async_stop_measuring(self) -> None:
+        """Cancel measuring or put the result away."""
+        await self.measuring.async_stop()
         await self._async_changed()

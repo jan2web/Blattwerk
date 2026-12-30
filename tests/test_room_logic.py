@@ -135,3 +135,12 @@ def test_every_heating_and_spot_is_known():
     assert set(room.SPOT_AFTER) == set(room.HEATINGS)
     for changes in room.SPOT_AFTER.values():
         assert {*changes, *changes.values()} <= set(room.SPOTS)
+
+
+@pytest.mark.parametrize(
+    ("windows", "north", "south"),
+    [(None, None, None), ([], 0, 0), (["n"], 1, 3), (["s", "n"], 3, 3), (["e"], 2, 2), (["s"], 3, 1)],
+)
+def test_window_light(windows, north, south):
+    assert room.window_light(windows, 52) == north
+    assert room.window_light(windows, -35) == south

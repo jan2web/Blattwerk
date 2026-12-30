@@ -5,8 +5,8 @@
       "user": {
         "title": "Blattwerk",
         "description": "Sagt dir für jede Pflanze, wann sie Wasser braucht. Danach steht Blattwerk in der Seitenleiste, dort legst du deine Pflanzen an.",
-        "data": { "heating": "Wie wird bei dir geheizt?" },
-        "data_description": { "heating": "Auf einem beheizten Boden oder über einem Heizkörper trocknet ein Topf schneller. Du kannst das später auf der Seite von Blattwerk ändern." }
+        "data": { "heating": "Wie wird bei dir meistens geheizt?" },
+        "data_description": { "heating": "Blattwerk schlägt das für jeden Raum vor. Wenn du die erste Pflanze in einen Raum stellst, kannst du es für diesen Raum ändern." }
       }
     }
   },

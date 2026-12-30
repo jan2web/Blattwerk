@@ -6,9 +6,9 @@
 
 Deine Pflanzen sagen dir, wann sie Wasser brauchen. Blattwerk ist eine Integration für Home Assistant mit eigener Seite in der Seitenleiste. Sie arbeitet mit jedem Sensor für Bodenfeuchte, zum Beispiel an einem ESP32 mit ESPHome, und auch ganz ohne Sensor.
 
-| Alle Pflanzen | Was eine Pflanze mag | Pflegeanleitung |
+| Was heute zu tun ist | Der beste Platz | Licht und Wasser |
 |---|---|---|
-| ![Pflanzen nach Räumen, eine Monstera braucht Wasser](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list-de.jpg) | ![Feuchtekurve und ideale Werte neben den jetzigen](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant-de.jpg) | ![Pflegeanleitung für eine Monstera](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/care-de.jpg) |
+| ![Liste für heute: Monstera gießen, Blätter abwischen, dazu die nächsten Tage](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list-de.jpg) | ![Raum von oben: grüne Felder sind gute Plätze, die Pflanze steht auf einem perfekten](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/place-de.jpg) | ![Licht am Platz für jeden Monat und die Kurve der Erdfeuchte](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant-de.jpg) |
 
 Die Bilder zeigen erfundene Pflanzen. Die Seite gibt es auf Deutsch und Englisch.
 
@@ -17,12 +17,14 @@ Die Bilder zeigen erfundene Pflanzen. Die Seite gibt es auf Deutsch und Englisch
 
 ## Was es kann
 
-- **Jetzt gießen:** kommt je nach Pflanze früher oder später. Jeder Topf wird einzeln eingemessen: 100 % heißt frisch gegossen, 0 % heißt trocken.
-- **283 Pflanzen:** Zimmerpflanzen und Kräuter. Du suchst nach dem deutschen, englischen oder botanischen Namen.
-- **Pflegeanleitung:** Wasser, Licht, Erdtemperatur, Luftfeuchte, Dünger, Erde und Winterruhe für jede Pflanze im Katalog. Bei den meisten steht auch, ob sie für Katzen und Hunde giftig ist.
-- **Der Raum zählt mit:** Temperatur, Luftfeuchte und Licht bestimmen, wie schnell ein Topf trocknet. Du siehst, wenn es einer Pflanze zu kalt, zu warm, zu trocken oder zu dunkel ist.
-- **Heizung und Standort:** Beim Einrichten wählst du Heizkörper oder Fußbodenheizung, bei jeder Pflanze den Platz. Auf einem warmen Boden oder über einem Heizkörper rechnet Blattwerk mit wärmerer Erde und schnellerem Trocknen, solange geheizt wird. Das ist eine Schätzung, ein Sensor im Topf geht immer vor.
-- **Vorhersage:** wann die Pflanze voraussichtlich wieder Wasser braucht.
+- **Eine Liste für heute:** gießen, düngen, schneiden, umtopfen, Blätter abwischen. Du hakst ab, was erledigt ist. Darunter stehen die nächsten Tage.
+- **Nachricht aufs Handy:** zu der Uhrzeit, die du eingibst, und nur wenn etwas zu tun ist. „Gegossen“ tippst du direkt in der Nachricht an. Dafür brauchst du die Home Assistant Companion App.
+- **Der beste Platz:** Du sagst einmal pro Raum, wo die Fenster sind und wie geheizt wird. Blattwerk berechnet dann das Licht für jeden Platz und das ganze Jahr und schlägt den besten vor.
+- **Licht nachmessen:** Leg einen Lichtsensor oder Bewegungsmelder drei Tage neben die Pflanze. Danach stimmt die Rechnung für den ganzen Raum. Automationen, die an dem Gerät hängen, kann Blattwerk so lange pausieren und danach wieder einschalten.
+- **283 Pflanzen:** Zimmerpflanzen und Kräuter mit Pflegeanleitung. Du suchst nach dem deutschen, englischen oder botanischen Namen. [Alle Pflanzen, ihr bester Platz und Quellen zum Nachlesen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
+- **Eigene Pflanzen und Erinnerungen:** Fehlt eine Pflanze im Katalog, legst du sie mit deinen eigenen Werten an. Erinnerungen wie „Topf drehen“ stellst du auf Tag und Uhrzeit.
+- **Jeder Topf wird eingemessen:** 100 % heißt frisch gegossen, 0 % heißt trocken.
+- **Der Raum zählt mit:** Temperatur, Luftfeuchte und Licht bestimmen, wie schnell ein Topf trocknet. Ist es viel zu kalt, zu warm, zu feucht oder zu trocken, warnt dich Blattwerk.
 - **Ohne Sensor:** Die Pflanze läuft nach Kalender, je nach Raum schneller oder langsamer.
 - **Sensor prüfen:** erscheint statt einer falschen Meldung, wenn ein Sensor ausfällt oder herausgezogen wurde.
 - **Automationen:** Jede Pflanze ist ein eigenes Gerät in Home Assistant.
@@ -47,22 +49,34 @@ Kopiere den Ordner `custom_components/blattwerk` nach `/config/custom_components
 
 </details>
 
-## Pflanze anlegen
+## Einrichten
 
-1. Tippe auf **+** und suche die Pflanze.
-2. Wähle den Sensor im Topf. Es erscheinen alle Sensoren mit der Geräteklasse „Feuchtigkeit“ (`moisture`) und der Einheit `%`.
-3. Gieß einmal kräftig und tippe auf **Gerade gegossen**. Nach sechs Stunden ist der Topf eingemessen. Die Seite kannst du vorher schließen.
+1. Öffne Blattwerk in der Seitenleiste. Gib die Uhrzeit für Nachrichten ein und wähle die Handys.
+2. Such deine Pflanze und wähle den Sensor im Topf. Es erscheinen alle Sensoren mit der Geräteklasse „Feuchtigkeit“ (`moisture`) und der Einheit `%`.
+3. Wähle den Raum. Beim ersten Mal fragt Blattwerk nach Fenstern und Heizung.
+4. Stell die Pflanze an den vorgeschlagenen Platz oder tippe an, wo sie steht.
+5. Gieß einmal kräftig und tippe auf **Gerade gegossen**. Mit Sensor ist der Topf nach sechs Stunden eingemessen.
+
+Danach musst du nur noch gießen und abhaken.
 
 ## Gut zu wissen
 
-- **Jetzt gießen** erscheint, wenn die Erde sechs Stunden lang trockener war als die Grenze. Die Grenze kannst du für jede Pflanze ändern.
+- **Gießen** erscheint, wenn die Erde sechs Stunden lang trockener war als die Grenze. Die Grenze kannst du für jede Pflanze ändern.
 - **Gegossen** hält eine Pflanze mit Sensor 24 Stunden lang ruhig. Bei Pflanzen ohne Sensor beginnt der Abstand neu.
 - **Wirklich trocken:** Ändert sich die Feuchte drei Tage lang kaum und liegt unter 40 %, gilt das als 0 %. Trockene Erde misst nämlich mehr als Luft.
 - **Nach dem Umtopfen** tippe auf „Neu einmessen“.
-- Alle sehen die Seite und können „Gegossen“ antippen. Anlegen, ändern und löschen können nur Admins.
+- Alle sehen die Seite, können gießen und Pflege abhaken. Einrichten, ändern und löschen können nur Admins.
 - Die Daten liegen in `/config/.storage/blattwerk` und sind Teil deiner Backups. Entfernst du die Integration, bleibt diese Datei erhalten.
 - **Sensoren im Raum:** Blattwerk nutzt die Sensoren des Bereichs, in dem die Pflanze steht: Temperatur, Luftfeuchte, Helligkeit und Thermostat. Der Sensor im Topf entscheidet weiterhin. Misst die Topfsonde auch Temperatur, gilt das als Erdtemperatur.
-- Alle Grenzen sind Startwerte. [Woher die Pflanzendaten kommen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzendaten.md)
+- **Das berechnete Licht ist eine Schätzung.** Blattwerk kennt weder den Baum vor dem Fenster noch die Vorhänge. Deshalb lohnt sich das Nachmessen, am besten mit einem zweiten Lichtsensor draußen.
+- Ohne die Companion App siehst du alles auf der Seite, nur ohne Nachricht.
+
+## Zum Nachlesen
+
+- [Alle 283 Pflanzen, ihr bester Platz und Quellen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
+- [Woher die Daten kommen und wie Blattwerk rechnet](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzendaten.md)
+
+Alle Grenzen sind Startwerte. Welche Werte belegt und welche geschätzt sind, steht dort dabei.
 
 ## Für Automationen
 
@@ -76,8 +90,7 @@ Kopiere den Ordner `custom_components/blattwerk` nach `/config/custom_components
 
 ## Geplant
 
-- Das neue Aussehen von Nordlicht 1.3
-- Gießen selbst erkennen, tägliche Mitteilung, Warnung vor Nässe
+- Gießen selbst erkennen, Warnung vor zu nasser Erde
 - Suche im Open Plantbook
 
 ## Lizenz

@@ -33,6 +33,8 @@ AIR_NEEDED = {"humid": 45, "normal": 30, "dry": 0}
 # So much above the ideal range of the soil it gets too hot.
 HOT_ABOVE = 6
 COOL_BELOW = 2
+# From here on mould can grow, on the soil and on the walls.
+DAMP_FROM = 70
 
 # How a home is heated, and where a pot can stand.
 HEATINGS = ("radiators", "floor", "both", "other")
@@ -42,7 +44,7 @@ SPOTS = ("floor_heated", "floor", "sill_radiator", "sill", "raised")
 # cautious choice of Blattwerk. A sensor in the soil always wins.
 SPOT_WARMTH = {"floor_heated": 3.0, "sill_radiator": 2.0}
 SPOT_WARMTH_RANGE = (0.0, 6.0)
-# What a spot becomes when the home turns out to be heated in another way.
+# What a spot means in a room that is heated in another way.
 SPOT_AFTER = {
     "radiators": {"floor_heated": "floor"},
     "floor": {"floor": "floor_heated", "sill_radiator": "sill"},
@@ -50,6 +52,14 @@ SPOT_AFTER = {
     "other": {"floor_heated": "floor", "sill_radiator": "sill"},
 }
 NORMAL_TEMPERATURE = 21.0
+
+# Where the windows of a room can face.
+WINDOWS = ("n", "e", "s", "w")
+# How much light they give: 3 sun at noon, 2 sun in the morning or evening,
+# 1 no sun, 0 no window. Used only without a light sensor. The factors for the
+# water a plant needs are a cautious choice of Blattwerk, not measured values.
+SUN_AT_NOON, SUN_LOW, NO_SUN, NO_WINDOW = 3, 2, 1, 0
+WINDOW_DEMAND = {SUN_AT_NOON: 1.1, SUN_LOW: 1.0, NO_SUN: 0.9, NO_WINDOW: 0.8}
 
 
 @dataclass(frozen=True)
@@ -86,6 +96,17 @@ def heating_season(month: int, latitude: float) -> bool:
     return month >= 10 or month <= 4 if latitude >= 0 else 4 <= month <= 10
 
 
+def window_light(windows: list[str] | None, latitude: float) -> int | None:
+    """Return how much light the best window gives. None: the windows are unknown."""
+    if windows is None:
+        return None
+    if not windows:
+        return NO_WINDOW
+    if ("s" if latitude >= 0 else "n") in windows:
+        return SUN_AT_NOON
+    return SUN_LOW if {"e", "w"} & set(windows) else NO_SUN
+
+
 def spot_warmth(spot: str | None, climate: Climate, *, heated: bool) -> float:
     """Return how much warmer than the room a pot is because of the heating."""
     if not heated or spot not in SPOT_WARMTH:
@@ -105,7 +126,12 @@ def day_length(latitude: float, day_of_year: int) -> float:
 
 
 def demand(
-    climate: Climate, daylight: float, *, resting: bool = False, extra: float = 0
+    climate: Climate,
+    daylight: float,
+    *,
+    resting: bool = False,
+    extra: float = 0,
+    window: int | None = None,
 ) -> float:
     """Return how fast a plant uses water. 1 is a normal room in spring."""
     result = 1.0
@@ -124,6 +150,8 @@ def demand(
         result *= _within(brightness, LIGHT_RANGE)
     else:
         result *= (daylight / 12) ** SEASON_POWER
+        if window is not None:
+            result *= WINDOW_DEMAND[window]
     result = _within(result, RANGE)
     return result * RESTING if resting else result
 
@@ -147,6 +175,7 @@ def hints(
     air: str,
     resting: bool,
     extra: float = 0,
+    window: int | None = None,
 ) -> list[str]:
     """Return what does not suit the plant."""
     lowest, low, high = soil
@@ -163,8 +192,14 @@ def hints(
             found.append("hot")
     if climate.humidity is not None and climate.humidity < AIR_NEEDED[air]:
         found.append("dry_air")
+    if climate.humidity is not None and climate.humidity >= DAMP_FROM:
+        found.append("damp")
     if climate.light is not None and climate.light < LIGHT_NEEDED[light]:
         found.append("dark")
+    if window == NO_WINDOW:
+        found.append("no_window")
+    elif window == NO_SUN and light == "sun":
+        found.append("no_sun")
     return found
 
 

@@ -17,6 +17,7 @@ from homeassistant.components.climate import (
     HVACAction,
     HVACMode,
 )
+from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
 from homeassistant.components.sensor import (
     DOMAIN as SENSOR_DOMAIN,
     SensorDeviceClass,
@@ -26,6 +27,7 @@ from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     LIGHT_LUX,
     PERCENTAGE,
+    STATE_ON,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State
@@ -201,6 +203,15 @@ class Rooms:
         if thermostats and all(state.state == HVACMode.OFF for state in thermostats):
             return False
         return None
+
+    def lamp_on(self, area_id: str) -> bool:
+        """Return whether a lamp in the room is on."""
+        return any(
+            entry.domain == LIGHT_DOMAIN
+            and (state := self.hass.states.get(entry.entity_id)) is not None
+            and state.state == STATE_ON
+            for entry in self._entities(area_id)
+        )
 
     def _pot(self, sensor: str) -> dict[SensorDeviceClass, dict[str, float]]:
         """Return what the device in the pot measures besides the moisture."""

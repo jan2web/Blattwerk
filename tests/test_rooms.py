@@ -10,6 +10,7 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
+from custom_components.blattwerk.plants import PlantManager
 from tests.test_plants import (  # noqa: F401
     SENSOR,
     calibrated,
@@ -18,6 +19,7 @@ from tests.test_plants import (  # noqa: F401
     every_hour,
     manager,
     measure,
+    refused,
 )
 
 UNITS = {"temperature": "°C", "humidity": "%", "illuminance": "lx", "moisture": "%"}
@@ -216,8 +218,7 @@ async def test_plants_of_the_first_beta(hass, clock, entry, manager):  # noqa: F
 
 async def test_pot_on_the_heated_floor(hass, manager, kitchen):
     hass.config.latitude = 52
-    await manager.async_set_heating("floor")
-    assert manager.heating == "floor"
+    await manager.async_set_room(kitchen, ["e"], "floor")
     add(hass, "t", "temperature", 21, kitchen)
     add(hass, "h", "humidity", 50, kitchen)
     key = await manager.async_add("A", species="monstera_deliciosa", area_id=kitchen)
@@ -249,17 +250,48 @@ async def test_the_floor_is_cold_in_summer(hass, clock, manager, kitchen):  # no
     assert (await room_of(manager, key))["warm_spot"] is True
 
 
-async def test_another_heating_moves_the_spots(manager):
-    floor = await manager.async_add("A", species="monstera_deliciosa", spot="floor")
-    sill = await manager.async_add("B", species="monstera_deliciosa", spot="sill_radiator")
-    shelf = await manager.async_add("C", species="monstera_deliciosa", spot="raised")
+async def test_another_heating_moves_the_spots(manager, kitchen):
+    keys = [
+        await manager.async_add(
+            spot, species="monstera_deliciosa", spot=spot, area_id=kitchen
+        )
+        for spot in ("floor", "sill_radiator", "raised")
+    ]
 
     def spots():
-        return [manager.as_dict(key)["spot"] for key in (floor, sill, shelf)]
+        return [manager.as_dict(key)["spot"] for key in keys]
 
-    await manager.async_set_heating("both")
     assert spots() == ["floor", "sill_radiator", "raised"]
-    await manager.async_set_heating("floor")
+    await manager.async_set_room(kitchen, [], "floor")
     assert spots() == ["floor_heated", "sill", "raised"]
-    await manager.async_set_heating("radiators")
-    assert spots() == ["floor", "sill", "raised"]
+    # A wrong tap can be corrected without losing anything.
+    await manager.async_set_room(kitchen, [], "radiators")
+    assert spots() == ["floor", "sill_radiator", "raised"]
+
+
+async def test_rooms_are_remembered(hass, entry, manager, kitchen):  # noqa: F811
+    await manager.async_set_room(kitchen, ["w", "n", "w"], "radiators")
+    assert manager.rooms == {kitchen: {"windows": ["n", "w"], "heating": "radiators"}}
+    assert await refused(manager.async_set_room("gone", [], "floor")) == "no_area"
+    again = PlantManager(hass, entry, manager.catalog)
+    await again.async_start()
+    assert again.rooms == manager.rooms
+    await again.async_stop()
+
+
+async def test_windows_count_until_a_light_sensor_is_there(hass, manager, kitchen):
+    hass.config.latitude = 52
+    key = await manager.async_add("A", species="echeveria_elegans", area_id=kitchen)
+    unknown = await room_of(manager, key)
+    assert unknown["hints"] == []
+    await manager.async_set_room(kitchen, ["n"], "radiators")
+    north = await room_of(manager, key)
+    await manager.async_set_room(kitchen, ["n", "s"], "radiators")
+    south = await room_of(manager, key)
+    assert north["demand"] < unknown["demand"] < south["demand"]
+    assert (north["hints"], south["hints"]) == (["no_sun"], [])
+    await manager.async_set_room(kitchen, [], "radiators")
+    assert (await room_of(manager, key))["hints"] == ["no_window"]
+    add(hass, "l", "illuminance", 900, kitchen)
+    measured = await room_of(manager, key)
+    assert (measured["hints"], measured["demand"]) == ([], unknown["demand"])

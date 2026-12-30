@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
@@ -11,11 +12,20 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
 from .catalog import load_catalog
-from .const import DOMAIN, PANEL_ELEMENT, PANEL_URL, STATIC_URL
+from .const import (
+    DOMAIN,
+    PANEL_ELEMENT,
+    PANEL_URL,
+    STATIC_URL,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .measuring import async_resume
 from .plants import PlantManager
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
@@ -65,6 +75,19 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
     await hass.data.pop(DOMAIN).async_stop()
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Switch on what a measurement has paused. Nobody else would do it."""
+    store: Store[dict[str, Any]] = Store(
+        hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True
+    )
+    stored = await store.async_load()
+    if not stored or not (running := stored.get("measuring")):
+        return
+    if not running["resumed"]:
+        await async_resume(hass, running["paused"])
+    await store.async_save({**stored, "measuring": None})
 
 
 async def async_remove_config_entry_device(

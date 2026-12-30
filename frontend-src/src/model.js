@@ -32,8 +32,6 @@ export function byRoom(plants, areas, noRoom, lang) {
     .map(([name, list]) => ({ name: name ?? noRoom, plants: list.sort((a, b) => a.name.localeCompare(b.name, lang)) }));
 }
 
-export const count = (plants, state) => plants.filter((plant) => plant.state === state).length;
-
 /** "Monstera", then "Monstera 2" and so on. */
 export function uniqueName(name, plants) {
   const taken = new Set(plants.map((plant) => plant.name.toLowerCase()));
@@ -44,12 +42,6 @@ export function uniqueName(name, plants) {
 
 /** How many days the calendar really takes in the room as it is now. */
 export const daysHere = (plant) => Math.max(1, Math.round((plant.interval * 100) / plant.room.demand));
-
-/** The spots that make sense with this heating. The chosen one always stays in the list. */
-export function spotsFor(heating, chosen = null) {
-  const hidden = { radiators: ['floor_heated'], floor: ['floor', 'sill_radiator'], other: ['floor_heated', 'sill_radiator'] }[heating] ?? [];
-  return ['floor_heated', 'floor', 'sill_radiator', 'sill', 'raised'].filter((spot) => spot === chosen || !hidden.includes(spot));
-}
 
 /** "18 °C", in the unit of Home Assistant. The catalogue and the server speak Celsius. */
 export const degrees = (celsius, unit = '°C') => `${Math.round(unit === '°F' ? celsius * 1.8 + 32 : celsius)} ${unit}`.replace('-', '−');
@@ -72,3 +64,96 @@ export function chartPieces(history, now, days = 14, gap = 43200) {
   }
   return pieces;
 }
+
+// --- The plan of a room: 8 x 8 places of half a metre, north at the top, windows in the middle of the walls.
+
+export const SIDES = ['n', 'e', 's', 'w'];
+
+/** How far a place is from a window: [straight, sideways] in metres. */
+export function away(side, cell) {
+  const x = 0.25 + (cell % 8) * 0.5;
+  const y = 0.25 + Math.floor(cell / 8) * 0.5;
+  return { n: [y, Math.abs(x - 2)], e: [4 - x, Math.abs(y - 2)], s: [4 - y, Math.abs(x - 2)], w: [x, Math.abs(y - 2)] }[side];
+}
+
+/** The window a pot stands right in front of, or undefined. Beside it there is wall and no sill. */
+export const windowAt = (windows, cell) => windows.find((side) => away(side, cell)[0] < 0.5 && away(side, cell)[1] < 0.65);
+
+export const nearestWindow = (windows, cell) => [...windows].sort((a, b) => Math.hypot(...away(a, cell)) - Math.hypot(...away(b, cell)))[0];
+
+export function moveCell(cell, key) {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  if (!step) return cell;
+  const within = (value) => Math.max(0, Math.min(7, value));
+  return within(Math.floor(cell / 8) + step[1]) * 8 + within((cell % 8) + step[0]);
+}
+
+/** What the server calls a spot, from where the pot stands and how the room is heated. */
+export function spotOf(stand, heating) {
+  if (stand === 'sill') return heating === 'radiators' || heating === 'both' ? 'sill_radiator' : 'sill';
+  if (stand === 'ground') return heating === 'floor' || heating === 'both' ? 'floor_heated' : 'floor';
+  return 'raised';
+}
+
+export const standOf = (spot) => ({ sill: 'sill', sill_radiator: 'sill', floor: 'ground', floor_heated: 'ground' })[spot] ?? 'raised';
+
+/** Only a place at a window has a sill. */
+export const standsAt = (windows, cell) => (windowAt(windows, cell) ? ['sill', 'ground', 'raised'] : ['ground', 'raised']);
+
+// --- What is to do
+
+/** The text of a care task: "feed", "final" for the last feed, or how a plant is cut. */
+export const taskKind = (task) => (task.task === 'prune' ? task.how : task.final ? 'final' : task.task);
+
+/** The same task of several plants is one line. */
+export function careGroups(plants) {
+  const groups = new Map();
+  for (const plant of plants) {
+    for (const task of plant.care) {
+      const kind = taskKind(task);
+      if (!groups.has(kind)) groups.set(kind, { kind, task: task.task, plants: [] });
+      groups.get(kind).plants.push(plant);
+    }
+  }
+  return [...groups.values()];
+}
+
+const WARNINGS = ['hot', 'cold', 'cool', 'damp', 'dry_air'];
+export const warmthOf = (room) => room.soil_temperature ?? room.soil_guess ?? room.temperature;
+
+/** What is wrong in the rooms, once for every room. The value is the one that is furthest off. */
+export function warnings(plants, kinds = WARNINGS) {
+  const found = new Map();
+  for (const plant of plants) {
+    for (const kind of plant.room.hints) {
+      if (!kinds.includes(kind)) continue;
+      // One pot can be cold in a warm room, so its soil gets a line of its own.
+      const pot = kind !== 'damp' && kind !== 'dry_air' && warmthOf(plant.room) !== plant.room.temperature;
+      const key = `${pot ? plant.id : plant.area_id} ${kind}`;
+      const value = kind === 'damp' || kind === 'dry_air' ? plant.room.humidity : warmthOf(plant.room);
+      const known = found.get(key);
+      if (!known) found.set(key, { key, kind, pot, area_id: plant.area_id, value, plants: [plant] });
+      else {
+        known.plants.push(plant);
+        known.value = kind === 'hot' ? Math.max(known.value, value) : Math.min(known.value, value);
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => WARNINGS.indexOf(a.kind) - WARNINGS.indexOf(b.kind));
+}
+
+const isoDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const dayAfter = (days, today = new Date()) => isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days));
+
+/** What comes in the next days: watering and reminders, the nearest first. */
+export function upcoming(plants, reminders, today = new Date()) {
+  const water = plants.filter((plant) => plant.next && plant.state === 'good').map((plant) => ({ key: `n${plant.id}`, days: Math.max(1, daysUntil(plant.next, today)), plant }));
+  const own = reminders
+    .filter((reminder) => reminder.next && !reminder.due)
+    .map((reminder) => ({ key: `r${reminder.id}`, days: daysUntil(isoDay(new Date(reminder.next)), today), plant: plants.find((plant) => plant.id === reminder.plant), reminder }))
+    .filter((item) => item.plant);
+  return [...water, ...own].sort((a, b) => a.days - b.days || (a.reminder?.time ?? '').localeCompare(b.reminder?.time ?? ''));
+}
+
+/** Guesses the sensor outdoors by its name. */
+export const outdoorSensor = (sensors) => sensors.find((sensor) => /outdoor|outside|au(ß|ss)en|drau(ß|ss)en|wetter|weather|garten|garden|station|solar/i.test(`${sensor.name} ${sensor.entity_id}`));

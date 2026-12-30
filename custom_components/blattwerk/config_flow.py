@@ -37,7 +37,7 @@ class BlattwerkConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the heating. It can be changed on the page later."""
+        """Ask for the heating. Every room can differ, that is asked on the page."""
         if user_input is None:
             return self.async_show_form(step_id="user", data_schema=_SCHEMA)
         return self.async_create_entry(title="Blattwerk", data={}, options=user_input)

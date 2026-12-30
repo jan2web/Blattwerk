@@ -22,13 +22,13 @@ class BlattwerkChart extends LitElement {
   static styles = css`
     :host { display: block; position: relative; touch-action: pan-y; }
     svg { display: block; width: 100%; height: ${HEIGHT}px; }
-    text { fill: #d3d4d9; font: 14px var(--ha-font-family-body, 'Segoe UI', system-ui, sans-serif); font-variant-numeric: tabular-nums; }
+    text { fill: #b6b8c1; font: 14px var(--ha-font-family-body, 'Segoe UI', system-ui, sans-serif); font-variant-numeric: tabular-nums; }
     .grid { stroke: rgba(255, 255, 255, 0.14); }
-    .limit { stroke: #f5c04e; stroke-width: 2; stroke-dasharray: 3 6; }
-    .line { fill: none; stroke: #6cb2f7; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .limit { stroke: #f0cf8a; stroke-width: 2; stroke-dasharray: 3 6; }
+    .line { fill: none; stroke: #a9c8ec; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
     .cross { stroke: rgba(255, 255, 255, 0.5); }
-    .dot { fill: #fff; stroke: #15171d; stroke-width: 2; }
-    .tip { position: absolute; top: 0; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: #30333c; border: 1px solid rgba(255, 255, 255, 0.16); font-size: 14px; white-space: nowrap; pointer-events: none; }
+    .dot { fill: #fff; stroke: #181b22; stroke-width: 2; }
+    .tip { position: absolute; top: 0; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: #2b303d; border: 1px solid rgba(255, 255, 255, 0.16); font-size: 14px; white-space: nowrap; pointer-events: none; }
     .tip b { font-size: 15px; }
   `;
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { byRoom, chartPieces, count, daysHere, daysUntil, degrees, searchSpecies, spotsFor, uniqueName } from '../src/model.js';
+import { byRoom, careGroups, chartPieces, dayAfter, daysHere, daysUntil, degrees, moveCell, nearestWindow, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, uniqueName, upcoming, warnings, windowAt } from '../src/model.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
 const first = (query, lang = 'de') => searchSpecies(catalog, query, lang)[0]?.[lang];
@@ -31,7 +31,6 @@ test('groups by room, plants without one last', () => {
   ];
   const rooms = byRoom(plants, { k: { name: 'Küche' }, b: { name: 'Bad' } }, 'Ohne Raum', 'de');
   assert.deepEqual(rooms.map((r) => [r.name, r.plants.map((p) => p.name).join('')]), [['Bad', 'E'], ['Küche', 'AB'], ['Ohne Raum', 'CD']]);
-  assert.equal(count(plants, 'thirsty'), 1);
 });
 
 test('suggests a free name', () => {
@@ -67,11 +66,63 @@ test('temperatures in the unit of Home Assistant', () => {
   assert.equal(degrees(20, '°F'), '68 °F');
 });
 
-test('offers only spots that fit the heating', () => {
-  assert.deepEqual(spotsFor('floor'), ['floor_heated', 'sill', 'raised']);
-  assert.deepEqual(spotsFor('radiators'), ['floor', 'sill_radiator', 'sill', 'raised']);
-  assert.deepEqual(spotsFor('other'), ['floor', 'sill', 'raised']);
-  assert.equal(spotsFor('both').length, 5);
-  assert.equal(spotsFor(null).length, 5);
-  assert.ok(spotsFor('floor', 'sill_radiator').includes('sill_radiator'));
+test('the plan knows its windows', () => {
+  assert.equal(windowAt(['n', 's'], 3), 'n');
+  assert.equal(windowAt(['s'], 3), undefined);
+  assert.equal(windowAt(['s'], 56), undefined);
+  assert.equal(windowAt(['e'], 47), undefined);
+  assert.equal(nearestWindow(['n', 'e'], 47), 'e');
+  assert.deepEqual(standsAt(['s'], 60), ['sill', 'ground', 'raised']);
+  assert.deepEqual(standsAt(['s'], 20), ['ground', 'raised']);
+  assert.equal(moveCell(0, 'ArrowLeft'), 0);
+  assert.equal(moveCell(0, 'ArrowDown'), 8);
+  assert.equal(moveCell(63, 'ArrowRight'), 63);
+  assert.equal(moveCell(5, 'a'), 5);
+});
+
+test('spots fit the heating of the room', () => {
+  assert.equal(spotOf('sill', 'radiators'), 'sill_radiator');
+  assert.equal(spotOf('sill', 'floor'), 'sill');
+  assert.equal(spotOf('ground', 'both'), 'floor_heated');
+  assert.equal(spotOf('ground', 'other'), 'floor');
+  for (const heating of ['radiators', 'floor', 'both', 'other']) for (const stand of ['sill', 'ground', 'raised']) assert.equal(standOf(spotOf(stand, heating)), stand);
+});
+
+test('one line for the same care of several plants', () => {
+  const plants = [
+    { name: 'A', care: [{ task: 'feed', final: false }, { task: 'prune', how: 'spring' }] },
+    { name: 'B', care: [{ task: 'feed', final: false }] },
+    { name: 'C', care: [{ task: 'feed', final: true }] },
+  ];
+  assert.deepEqual(careGroups(plants).map((g) => [g.kind, g.task, g.plants.map((p) => p.name).join('')]), [['feed', 'feed', 'AB'], ['spring', 'prune', 'A'], ['final', 'feed', 'C']]);
+});
+
+test('one warning for a room', () => {
+  const plant = (name, area_id, hints, temperature, humidity = null) => ({ name, area_id, room: { hints, temperature, humidity, soil_guess: null, soil_temperature: null } });
+  const found = warnings([plant('A', 'k', ['cold'], 9), plant('B', 'k', ['damp', 'cold'], 8, 80), plant('C', 'b', ['hot', 'dark'], 33)]);
+  assert.deepEqual(found.map((w) => [w.kind, w.area_id, w.value, w.plants.length]), [['hot', 'b', 33, 1], ['cold', 'k', 8, 2], ['damp', 'k', 80, 1]]);
+  assert.deepEqual(warnings([plant('A', 'k', ['cool'], 15)], ['cold']), []);
+  const pot = { id: 'x', ...plant('D', 'k', ['cold'], 21) };
+  pot.room.soil_temperature = 8;
+  assert.deepEqual(warnings([pot, plant('A', 'k', ['cold'], 9)]).map((w) => [w.pot, w.value]), [[true, 8], [false, 9]]);
+});
+
+test('the next days in order', () => {
+  const today = new Date(2026, 11, 30, 9);
+  const plants = [
+    { id: 'a', state: 'good', next: '2027-01-02' },
+    { id: 'b', state: 'good', next: '2026-12-30' },
+    { id: 'c', state: 'thirsty', next: '2026-12-29' },
+    { id: 'd', state: 'good', next: null },
+  ];
+  const at = (id, plant, day, due = false) => ({ id, plant, due, time: '17:30', next: new Date(2026, 11, day, 17, 30).toISOString() });
+  const found = upcoming(plants, [at('1', 'd', 30), at('2', 'a', 31, true), at('3', 'gone', 31)], today);
+  assert.deepEqual(found.map((item) => [item.key, item.days]), [['r1', 0], ['nb', 1], ['na', 3]]);
+  assert.equal(dayAfter(2, today), '2027-01-01');
+});
+
+test('guesses the sensor outdoors', () => {
+  const sensors = ['Flur', 'Helligkeit außen', 'Bad'].map((name) => ({ name, entity_id: 'sensor.x' }));
+  assert.equal(outdoorSensor(sensors)?.name, 'Helligkeit außen');
+  assert.equal(outdoorSensor(sensors.slice(0, 1)), undefined);
 });

@@ -1,12 +1,33 @@
 # Woher die Pflanzendaten kommen
 
-Der Katalog hat 283 Einträge. Jeder nennt Gießart, Licht, Luftfeuchte, Erdtemperatur, Winterruhe, Dünger, Erde, einen Tipp und, wenn bekannt, ob die Pflanze für Katzen und Hunde giftig ist.
+[English](plant-data.md) · **Deutsch**
 
-## Wie die Werte entstanden sind
+Hier steht, wie Blattwerk zu seinen Werten kommt, was belegt ist und was geschätzt. Die Werte jeder einzelnen Pflanze stehen in der [Liste aller 283 Pflanzen](pflanzen.md).
 
-1. **Gießen, Licht, Luft, Wärme:** zuerst von Hand gesetzt, dann mit zwei Listen verglichen. Die Universität Georgia ordnet Zimmerpflanzen in Klassen für Licht, Temperatur, Luftfeuchte und Wasser ein (Bulletin 1318). Die Pflanzendatenbank der NC State University beschreibt 248 der 283 Einträge, einen Teil davon nur auf Ebene der Gattung. Wo die Quellen klar widersprachen, wurden die Werte geändert.
-2. **Tipps, Dünger und Erde:** Fachwissen, gestützt auf die allgemeinen Pflegeseiten unten. Nicht jeder Satz ist einzeln belegt.
-3. **Giftigkeit:** aus den Listen der ASPCA und der NC State University, zum Teil über die Gattung. Widersprechen sich beide oder fehlt eine Angabe, steht im Katalog nichts.
+## Was belegt ist und was nicht
+
+| Wert | Grundlage |
+|---|---|
+| Gießen, Licht, Luft, Wärme | Zuerst von Hand gesetzt, dann mit der Pflanzendatenbank der NC State University (248 der 283 Einträge, einen Teil davon nur auf Ebene der Gattung) und mit den Klassen der Universität Georgia verglichen. Wo sie klar widersprachen, wurde geändert |
+| Giftigkeit | Listen der ASPCA und der NC State University, zum Teil über die Gattung. Bei Widerspruch oder fehlender Angabe steht im Katalog nichts |
+| Lichtrechnung | Sonnenstand und Geometrie, abgeglichen mit einer veröffentlichten Tabelle der Universität Illinois |
+| Schneiden, Umtopfen, Abwischen | Regeln der Fachseiten unten. Welche Regel für welche Pflanze gilt, ist nach Pflanzengruppe zugeordnet, nicht einzeln belegt |
+| Tipps, Dünger, Erde | Fachwissen, gestützt auf die allgemeinen Pflegeseiten. Nicht jeder Satz ist einzeln belegt |
+| Wie stark der Raum das Gießen verschiebt | Eigene, vorsichtige Schätzung |
+| Wie viel direkte Sonne eine Pflanze verträgt | Eigene, vorsichtige Schätzung |
+
+## Wie das Licht berechnet wird
+
+1. Aus Standort und Datum folgt, wo die Sonne steht und wie hell der Himmel ist. Gerechnet wird mit einem üblichen Tag: 40 % fast klar, 60 % bedeckt.
+2. Aus Himmelsrichtung, Abstand und Seitenversatz folgt, wie viel Himmel und Sonne eine Pflanze durch das Fenster sieht. Angenommen sind ein Raum von 4 × 4 Metern, ein Fenster von 1,3 × 1,4 Metern in der Wandmitte, Doppelglas und die übliche Umgebung mit Häusern und Bäumen.
+3. Verglichen wird der Mittelwert der hellsten acht Stunden im Sommerhalbjahr mit dem Bedarf: 270 Lux (wenig Licht), 800 (etwas Schatten), 1.600 (hell), 3.200 (viel Sonne).
+4. Zu viel direkte Sonne macht einen Platz schlechter, auch wenn die Helligkeit reicht.
+
+Zwei Werte der Rechnung sind so eingestellt, dass sie die Tabelle aus Illinois möglichst gut trifft: wie viel Himmel zwischen Häusern frei bleibt und wie viel Licht Wände zurückwerfen.
+
+**Nachmessen:** Ein Lichtsensor neben der Pflanze zeigt, was Bäume, Balkone, Vorhänge und schmutziges Glas wirklich wegnehmen. Blattwerk vergleicht drei Tage lang Messung und Rechnung und korrigiert den ganzen Raum. Nächte und Zeiten mit eingeschalteter Lampe zählen nicht.
+
+**Wie genau ist das?** In einem kurzen Versuch im Winter wich die korrigierte Rechnung um etwa ein Viertel ab, wenn ein zweiter Lichtsensor draußen mitlief. Ohne ihn kennt Blattwerk nur das Wetter aus der Vorhersage, dann lagen einzelne Werte um das Zwei- bis Vierfache daneben. Im Sommer ist es noch nicht geprüft.
 
 ## Was die Zahlen bedeuten
 
@@ -32,18 +53,53 @@ Der Sensor im Topf entscheidet, wann gegossen wird. Die Sensoren im Raum bestimm
 
 Die Stärke dieser Einflüsse ist eine vorsichtige eigene Schätzung, keine Messung.
 
+## Wann welche Pflege ansteht
+
+| Aufgabe | Wann |
+|---|---|
+| Düngen | März bis September im Abstand, der bei der Pflanze steht. Frisch gekaufte Pflanzen erst nach vier Wochen, frisch umgetopfte nach sechs |
+| Schneiden | Sträucher im März und April, Kletterpflanzen im April und Mai, Blühendes nach der Blüte. Buschige Pflanzen und Kräuter werden von April bis August alle vier Wochen entspitzt |
+| Umtopfen | im März und April, je nach Pflanze alle ein bis vier Jahre |
+| Blätter abwischen | November bis Februar, alle 60 Tage, nur bei großen glatten Blättern |
+| Winterruhe | Hinweis im November und Dezember |
+
+Auf der Südhalbkugel verschiebt sich alles um ein halbes Jahr.
+
 ## Quellen
 
-- [University of Georgia, Bulletin 1318](https://fieldreport.caes.uga.edu/wp-content/uploads/2025/08/B-1318_6.pdf)
-- [NC State Extension, Plant Toolbox](https://plants.ces.ncsu.edu/)
-- [ASPCA, giftige und ungiftige Pflanzen](https://www.aspca.org/pet-care/animal-poison-control/cats-plant-list)
-- [Cornell Cooperative Extension Nassau, Foliage Plants](https://ccenassau.org/resources/foliage-plants)
-- [University of Nebraska, G2205](https://extensionpubs.unl.edu/publication/g2205/na/html/view)
-- [University of Maryland, Temperature and Humidity](https://extension.umd.edu/resource/temperature-and-humidity-indoor-plants)
-- [Clemson, Indoor Plants: Watering](https://hgic.clemson.edu/factsheet/indoor-plants-watering/)
-- [University of Illinois, Houseplants: Care](https://extension.illinois.edu/houseplants/care)
-- [University of Wisconsin, Houseplant Care](https://hort.extension.wisc.edu/articles/houseplant-care/)
-- [RHS, Houseplants](https://www.rhs.org.uk/plants/types/houseplants/growing-guide)
-- [University of Florida, Aglaonema und Kälte](https://edis.ifas.ufl.edu/ep160)
-- [American Orchid Society, Vapor Pressure Deficit](https://www.aos.org/orchids/articles/humidity-and-vapor-pressure-deficit)
-- [Kerschen u. a. 2016, Verdunstung von Zimmerpflanzen](https://ouci.dntb.gov.ua/works/4YYqLQ84)
+**Licht**
+
+- [University of Illinois, Houseplants: Lighting](https://extension.illinois.edu/houseplants/lighting): Lux je nach Himmelsrichtung und Abstand zum Fenster
+- [University of Florida, Light for Houseplants](https://gardeningsolutions.ifas.ufl.edu/plants/houseplants/light-for-houseplants/): Lichtklassen von Zimmerpflanzen
+
+**Alle Werte einer Pflanze**
+
+- [NC State Extension, Plant Toolbox](https://plants.ces.ncsu.edu/): Beschreibung, Licht, Schnitt, Giftigkeit
+- [University of Georgia, Bulletin 1318](https://fieldreport.caes.uga.edu/wp-content/uploads/2025/08/B-1318_6.pdf): Klassen für Licht, Wärme, Luftfeuchte und Wasser
+- [Cornell Cooperative Extension Nassau, Foliage Plants](https://ccenassau.org/resources/foliage-plants): Blattpflanzen
+- [RHS, Houseplants](https://www.rhs.org.uk/plants/types/houseplants/growing-guide): Pflege im Zimmer
+- [University of Wisconsin, Houseplant Care](https://hort.extension.wisc.edu/articles/houseplant-care/): Pflege im Zimmer
+
+**Wasser, Wärme und Luft**
+
+- [Clemson, Indoor Plants: Watering](https://hgic.clemson.edu/factsheet/indoor-plants-watering/): Wann und wie gießen
+- [University of Illinois, Houseplants: Care](https://extension.illinois.edu/houseplants/care): Gießen, Dünger, Wärme
+- [University of Nebraska, G2205](https://extensionpubs.unl.edu/publication/g2205/na/html/view): Zimmerpflanzen allgemein
+- [University of Maryland, Temperature and Humidity](https://extension.umd.edu/resource/temperature-and-humidity-indoor-plants): Wärme und Luftfeuchte
+- [University of Florida, Aglaonema](https://edis.ifas.ufl.edu/ep160): Schäden durch Kälte
+- [American Orchid Society, Vapor Pressure Deficit](https://www.aos.org/orchids/articles/humidity-and-vapor-pressure-deficit): Wie viel Wasser Luft aufnimmt
+- [Kerschen u. a. 2016](https://ouci.dntb.gov.ua/works/4YYqLQ84): Verdunstung von Zimmerpflanzen
+
+**Schneiden, Umtopfen, Düngen**
+
+- [Clemson, Transplanting & Repotting](https://hgic.clemson.edu/factsheet/indoor-plants-transplanting-repotting/): Wann und wie umtopfen
+- [University of Illinois, Repotting](https://extension.illinois.edu/houseplants/repotting): Umtopfen
+- [Penn State, Repotting Houseplants](https://extension.psu.edu/repotting-houseplants): Umtopfen
+- [University of Arkansas, Repotting Houseplants](https://uaex.uada.edu/counties/white/news/horticulture/20210428RepottingHouseplants.aspx): Umtopfen
+- [University of Minnesota, Spring houseplant care](https://extension.umn.edu/houseplants/spring-houseplant-care): Schneiden und Düngen im Frühling
+- [Mississippi State, When and how to prune](https://extension.msstate.edu/blogs/extension-for-real-life/when-and-how-prune-landscape-plants): Schnitt vor oder nach der Blüte
+- [University of Arizona, Herb Care Reference](https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/HerbCareReference_0.pdf): Kräuter
+
+**Haustiere**
+
+- [ASPCA, giftige und ungiftige Pflanzen](https://www.aspca.org/pet-care/animal-poison-control/cats-plant-list): Katzen und Hunde

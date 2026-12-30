@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Coroutine
+from copy import deepcopy
 from functools import wraps
 from typing import Any
 
@@ -12,7 +13,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import logic, room_logic
+from . import care, logic, measuring, phone, plan, reminders, room_logic
 from .const import DOMAIN, SIGNAL_CHANGED
 from .plants import PlantError, PlantManager
 
@@ -21,6 +22,39 @@ type _Handler = Callable[[PlantManager, dict[str, Any]], Awaitable[Any]]
 _NAME = vol.All(str, vol.Length(max=80))
 _WATERING = vol.In(logic.WATERING)
 _SPOT = vol.Any(None, vol.In(room_logic.SPOTS))
+_CELL = vol.Any(None, vol.All(int, vol.Range(min=0, max=plan.CELLS - 1)))
+_WINDOWS = [vol.In(room_logic.WINDOWS)]
+_THRESHOLD = vol.Any(None, vol.All(int, vol.Range(min=5, max=90)))
+_INTERVAL = vol.Any(None, vol.All(int, vol.Range(min=1, max=60)))
+
+
+def _own(value: Any) -> Any:
+    """Check the values of an own plant."""
+    value = vol.Schema(
+        {
+            vol.Required("picture"): vol.All(str, vol.Length(max=20)),
+            vol.Required("light"): vol.In(room_logic.LIGHT_NEEDED),
+            vol.Required("feed"): vol.All(int, vol.Range(min=0, max=26)),
+            vol.Required("min"): vol.All(int, vol.Range(min=0, max=35)),
+            vol.Required("max"): vol.All(int, vol.Range(min=10, max=45)),
+        }
+    )(value)
+    if value["max"] - value["min"] < 10:
+        raise vol.Invalid("at least 10 degrees between min and max")
+    return value
+
+
+def _time(value: Any) -> str:
+    """Check a time like 18:30."""
+    return vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")(value)
+
+
+def _day(value: Any) -> str:
+    """Check a date like 2027-01-31."""
+    return vol.Date()(value)
+
+
+_OWN = vol.Any(None, _own)
 
 
 @callback
@@ -36,7 +70,19 @@ def async_register(hass: HomeAssistant) -> None:
         ws_update,
         ws_delete,
         ws_recalibrate,
-        ws_heating,
+        ws_room,
+        ws_light,
+        ws_care,
+        ws_phones,
+        ws_house,
+        ws_test_message,
+        ws_remind,
+        ws_reminder_done,
+        ws_reminder_delete,
+        ws_light_sensors,
+        ws_automations,
+        ws_measure,
+        ws_measure_stop,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -89,10 +135,15 @@ def ws_subscribe(
             return
         data = {
             "plants": [manager.as_dict(key) for key in manager.plants],
+            "rooms": manager.rooms,
             "heating": manager.heating,
+            "house": manager.house
+            and {key: manager.house[key] for key in ("time", "phones")},
+            "reminders": [dict(item) for item in manager.reminders.values()],
+            "measuring": manager.measuring.as_dict(),
         }
         if data != last:
-            last = data
+            last = deepcopy(data)
             connection.send_event(msg["id"], data)
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
@@ -141,6 +192,10 @@ async def ws_sensors(manager: PlantManager, msg: dict[str, Any]) -> Any:
         vol.Optional("sensor"): vol.Any(str, None),
         vol.Optional("area_id"): vol.Any(str, None),
         vol.Optional("spot"): _SPOT,
+        vol.Optional("cell"): _CELL,
+        vol.Optional("own"): _OWN,
+        vol.Optional("threshold"): _THRESHOLD,
+        vol.Optional("interval"): _INTERVAL,
         vol.Optional("watered", default=False): bool,
     },
 )
@@ -154,6 +209,10 @@ async def ws_add(manager: PlantManager, msg: dict[str, Any]) -> Any:
             sensor=msg.get("sensor"),
             area_id=msg.get("area_id"),
             spot=msg.get("spot"),
+            cell=msg.get("cell"),
+            own=msg.get("own"),
+            threshold=msg.get("threshold"),
+            interval=msg.get("interval"),
             watered=msg["watered"],
         )
     }
@@ -169,10 +228,10 @@ async def ws_add(manager: PlantManager, msg: dict[str, Any]) -> Any:
         vol.Optional("sensor"): vol.Any(str, None),
         vol.Optional("area_id"): vol.Any(str, None),
         vol.Optional("spot"): _SPOT,
-        vol.Optional("threshold"): vol.Any(
-            None, vol.All(int, vol.Range(min=5, max=90))
-        ),
-        vol.Optional("interval"): vol.Any(None, vol.All(int, vol.Range(min=1, max=60))),
+        vol.Optional("cell"): _CELL,
+        vol.Optional("own"): _OWN,
+        vol.Optional("threshold"): _THRESHOLD,
+        vol.Optional("interval"): _INTERVAL,
     },
 )
 async def ws_update(manager: PlantManager, msg: dict[str, Any]) -> None:
@@ -193,7 +252,131 @@ async def ws_recalibrate(manager: PlantManager, msg: dict[str, Any]) -> None:
     await manager.async_recalibrate(msg["plant"])
 
 
-@_command("heating", {vol.Required("heating"): vol.In(room_logic.HEATINGS)})
-async def ws_heating(manager: PlantManager, msg: dict[str, Any]) -> None:
-    """Choose how the home is heated."""
-    await manager.async_set_heating(msg["heating"])
+@_command(
+    "room",
+    {
+        vol.Required("area_id"): str,
+        vol.Required("windows"): _WINDOWS,
+        vol.Required("heating"): vol.In(room_logic.HEATINGS),
+    },
+)
+async def ws_room(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Set up a room: once, before its first plant."""
+    await manager.async_set_room(msg["area_id"], msg["windows"], msg["heating"])
+
+
+@_command(
+    "light",
+    {
+        vol.Required("windows"): _WINDOWS,
+        vol.Required("light"): vol.In(room_logic.LIGHT_NEEDED),
+        vol.Optional("area_id"): vol.Any(str, None),
+    },
+    admin=False,
+)
+async def ws_light(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return how much light every place in a room gets, all year round."""
+    return await manager.async_light(msg["windows"], msg["light"], msg.get("area_id"))
+
+
+@_command(
+    "care",
+    {
+        vol.Required("items"): [
+            {vol.Required("plant"): str, vol.Required("task"): vol.In(care.TASKS)}
+        ]
+    },
+    admin=False,
+)
+async def ws_care(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Somebody fed, cut or wiped plants."""
+    await manager.async_care([(item["plant"], item["task"]) for item in msg["items"]])
+
+
+@_command("phones", {})
+async def ws_phones(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return the phones that can get messages."""
+    return phone.phones(manager.hass)
+
+
+@_command(
+    "house",
+    {vol.Required("time"): vol.Any(None, _time), vol.Required("phones"): [str]},
+)
+async def ws_house(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Choose when which phones get a message."""
+    await manager.async_set_house(msg["time"], msg["phones"])
+
+
+@_command("test_message", {vol.Required("phones"): [str]})
+async def ws_test_message(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Send a message to try it out."""
+    return {"sent": await manager.async_test_message(msg["phones"])}
+
+
+@_command(
+    "remind",
+    {
+        vol.Optional("reminder"): vol.Any(None, str),
+        vol.Required("plant"): str,
+        vol.Required("text"): vol.All(str, vol.Length(max=40)),
+        vol.Required("kind"): vol.In(reminders.KINDS),
+        vol.Required("days"): [vol.All(int, vol.Range(min=0, max=6))],
+        vol.Required("date"): _day,
+        vol.Required("time"): _time,
+    },
+)
+async def ws_remind(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Add or change a reminder."""
+    fields = ("plant", "text", "kind", "days", "date", "time")
+    return {
+        "id": await manager.async_set_reminder(
+            msg.get("reminder"), {key: msg[key] for key in fields}
+        )
+    }
+
+
+@_command("reminder_done", {vol.Required("reminder"): str}, admin=False)
+async def ws_reminder_done(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Somebody did what the reminder said."""
+    await manager.async_tick_reminder(msg["reminder"])
+
+
+@_command("reminder_delete", {vol.Required("reminder"): str})
+async def ws_reminder_delete(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Delete a reminder."""
+    await manager.async_delete_reminder(msg["reminder"])
+
+
+@_command("light_sensors", {})
+async def ws_light_sensors(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return the sensors that measure light."""
+    return measuring.sensors(manager.hass)
+
+
+@_command("automations", {vol.Required("sensor"): str})
+async def ws_automations(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return the automations that depend on a sensor."""
+    return measuring.automations(manager.hass, msg["sensor"])
+
+
+@_command(
+    "measure",
+    {
+        vol.Required("plant"): str,
+        vol.Required("sensor"): str,
+        vol.Optional("outdoors"): vol.Any(None, str),
+        vol.Required("pause"): [str],
+    },
+)
+async def ws_measure(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Start measuring the light next to a plant."""
+    await manager.async_start_measuring(
+        msg["plant"], msg["sensor"], msg.get("outdoors"), msg["pause"]
+    )
+
+
+@_command("measure_stop", {})
+async def ws_measure_stop(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Cancel measuring or put the result away."""
+    await manager.async_stop_measuring()
