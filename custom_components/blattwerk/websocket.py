@@ -12,7 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import logic
+from . import logic, room_logic
 from .const import DOMAIN, SIGNAL_CHANGED
 from .plants import PlantError, PlantManager
 
@@ -20,6 +20,7 @@ type _Handler = Callable[[PlantManager, dict[str, Any]], Awaitable[Any]]
 
 _NAME = vol.All(str, vol.Length(max=80))
 _WATERING = vol.In(logic.WATERING)
+_SPOT = vol.Any(None, vol.In(room_logic.SPOTS))
 
 
 @callback
@@ -35,6 +36,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_update,
         ws_delete,
         ws_recalibrate,
+        ws_heating,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -77,7 +79,7 @@ def ws_subscribe(
     msg: dict[str, Any],
 ) -> None:
     """Send all plants now and after every change."""
-    last: list[dict[str, Any]] | None = None
+    last: dict[str, Any] | None = None
 
     @callback
     def send() -> None:
@@ -85,10 +87,13 @@ def ws_subscribe(
         # Looked up every time, so that open panels survive a reload.
         if (manager := hass.data.get(DOMAIN)) is None:
             return
-        plants = [manager.as_dict(key) for key in manager.plants]
-        if plants != last:
-            last = plants
-            connection.send_event(msg["id"], {"plants": plants})
+        data = {
+            "plants": [manager.as_dict(key) for key in manager.plants],
+            "heating": manager.heating,
+        }
+        if data != last:
+            last = data
+            connection.send_event(msg["id"], data)
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
         hass, SIGNAL_CHANGED, send
@@ -135,6 +140,7 @@ async def ws_sensors(manager: PlantManager, msg: dict[str, Any]) -> Any:
         vol.Optional("watering"): _WATERING,
         vol.Optional("sensor"): vol.Any(str, None),
         vol.Optional("area_id"): vol.Any(str, None),
+        vol.Optional("spot"): _SPOT,
         vol.Optional("watered", default=False): bool,
     },
 )
@@ -147,6 +153,7 @@ async def ws_add(manager: PlantManager, msg: dict[str, Any]) -> Any:
             watering=msg.get("watering"),
             sensor=msg.get("sensor"),
             area_id=msg.get("area_id"),
+            spot=msg.get("spot"),
             watered=msg["watered"],
         )
     }
@@ -161,6 +168,7 @@ async def ws_add(manager: PlantManager, msg: dict[str, Any]) -> Any:
         vol.Optional("watering"): _WATERING,
         vol.Optional("sensor"): vol.Any(str, None),
         vol.Optional("area_id"): vol.Any(str, None),
+        vol.Optional("spot"): _SPOT,
         vol.Optional("threshold"): vol.Any(
             None, vol.All(int, vol.Range(min=5, max=90))
         ),
@@ -183,3 +191,9 @@ async def ws_delete(manager: PlantManager, msg: dict[str, Any]) -> None:
 async def ws_recalibrate(manager: PlantManager, msg: dict[str, Any]) -> None:
     """Learn a pot anew."""
     await manager.async_recalibrate(msg["plant"])
+
+
+@_command("heating", {vol.Required("heating"): vol.In(room_logic.HEATINGS)})
+async def ws_heating(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Choose how the home is heated."""
+    await manager.async_set_heating(msg["heating"])

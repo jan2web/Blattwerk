@@ -69,15 +69,10 @@ class StateSensor(PlantEntity, SensorEntity):
 
 
 class NextWateringSensor(PlantEntity, SensorEntity):
-    """The day of the next watering, for plants that run by calendar."""
+    """The day of the next watering. With a sensor in the pot it is an estimate."""
 
     _attr_translation_key = "next_watering"
     _attr_device_class = SensorDeviceClass.DATE
-
-    @staticmethod
-    def applies(plant: Plant) -> bool:
-        """Only without a sensor. With one it takes the forecast of a later version."""
-        return plant["sensor"] is None
 
     @property
     def native_value(self) -> date | None:

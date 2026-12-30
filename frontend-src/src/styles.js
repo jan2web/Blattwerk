@@ -101,6 +101,16 @@ export const styles = css`
   .bar u { position: absolute; top: -5px; width: 3px; height: 20px; margin-inline-start: -1px; border-radius: 2px; background: var(--c-amber); }
   .card { border: 1px solid var(--line); border-radius: 32px; padding: 18px; background: rgba(15, 17, 24, 0.66); display: flex; flex-direction: column; gap: 12px; }
 
+  .card ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+  .card li { display: flex; align-items: center; gap: 13px; }
+  .now { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .now > * { display: block; }
+  .now small { font-size: 14px; line-height: 19px; color: #e4e4e8; }
+  .now b { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .hint { display: flex; gap: 10px; }
+  .part { gap: 6px; }
+  .part > h3 { margin: 6px 0 0; display: flex; align-items: center; gap: 10px; }
+
   label { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
   input:not([type='range']), select { width: 100%; min-width: 0; min-height: 52px; padding: 0 20px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 26px; background: rgba(255, 255, 255, 0.08); font-size: 17px; font-weight: 500; }
   option { background: var(--sheet); }

@@ -1,12 +1,32 @@
-"""Config flow: one click, nothing to fill in."""
+"""Config flow: one question, how the home is heated."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+import voluptuous as vol
 
-from .const import DOMAIN
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
+
+from .const import CONF_HEATING, DOMAIN
+from .room_logic import HEATINGS
+
+_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_HEATING): SelectSelector(
+            SelectSelectorConfig(
+                options=list(HEATINGS),
+                translation_key=CONF_HEATING,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
+    }
+)
 
 
 class BlattwerkConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -17,7 +37,7 @@ class BlattwerkConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for confirmation only."""
+        """Ask for the heating. It can be changed on the page later."""
         if user_input is None:
-            return self.async_show_form(step_id="user")
-        return self.async_create_entry(title="Blattwerk", data={})
+            return self.async_show_form(step_id="user", data_schema=_SCHEMA)
+        return self.async_create_entry(title="Blattwerk", data={}, options=user_input)

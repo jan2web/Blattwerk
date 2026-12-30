@@ -8,7 +8,7 @@ from typing import NotRequired, TypedDict
 
 
 class Species(TypedDict):
-    """One plant of the catalogue."""
+    """One plant of the catalogue. Where the values come from: docs/pflanzendaten.md."""
 
     id: str
     de: str
@@ -16,6 +16,23 @@ class Species(TypedDict):
     bot: str
     water: str
     alt: NotRequired[list[str]]
+    # sun, bright, half or shade: the least light the plant is content with.
+    light: str
+    # humid, normal or dry.
+    air: str
+    # The soil in °C: lowest, and the ideal range.
+    soil: list[int]
+    # A cool and drier winter in °C, if the plant wants one.
+    rest: NotRequired[list[int]]
+    # Weeks between two feeds from spring to autumn, 0 for never.
+    feed: int
+    # The kind of soil, a key of the texts on the page.
+    mix: str
+    # Whether it is poisonous for cats and dogs. Missing: nothing reliable was found.
+    pets: NotRequired[str]
+    # What only applies to this plant.
+    tip_de: str
+    tip_en: str
 
 
 def load_catalog() -> dict[str, Species]:

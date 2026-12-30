@@ -4,7 +4,19 @@
     "step": {
       "user": {
         "title": "Blattwerk",
-        "description": "Sagt dir für jede Pflanze, wann sie Wasser braucht. Danach steht Blattwerk in der Seitenleiste, dort legst du deine Pflanzen an."
+        "description": "Sagt dir für jede Pflanze, wann sie Wasser braucht. Danach steht Blattwerk in der Seitenleiste, dort legst du deine Pflanzen an.",
+        "data": { "heating": "Wie wird bei dir geheizt?" },
+        "data_description": { "heating": "Auf einem beheizten Boden oder über einem Heizkörper trocknet ein Topf schneller. Du kannst das später auf der Seite von Blattwerk ändern." }
+      }
+    }
+  },
+  "selector": {
+    "heating": {
+      "options": {
+        "radiators": "Heizkörper",
+        "floor": "Fußbodenheizung",
+        "both": "Beides",
+        "other": "Anders, zum Beispiel Ofen oder Klimaanlage"
       }
     }
   },

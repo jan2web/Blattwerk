@@ -1,6 +1,5 @@
 """Tests for the calculation. Times are hours, so that they are easy to read."""
 
-from datetime import date
 import math
 
 import pytest
@@ -256,8 +255,41 @@ def test_one_sample_per_hour_and_not_for_ever():
 
 
 def test_calendar():
-    last = date(2026, 12, 28)
-    assert logic.calendar_due(last, 8) == date(2027, 1, 5)
-    assert logic.calendar_state(last, 8, date(2027, 1, 4)) == "good"
-    assert logic.calendar_state(last, 8, date(2027, 1, 5)) == "thirsty"
-    assert logic.calendar_state(None, 8, date(2027, 1, 4)) == "thirsty"
+    now = 1000 * logic.DAY
+    assert logic.calendar_due(now, 0, 8, 1) == now + 8 * logic.DAY
+    # In dry air the same interval is over sooner, in a cool room later.
+    assert logic.calendar_due(now, 0, 8, 1.6) == now + 5 * logic.DAY
+    assert logic.calendar_due(now, 2, 8, 0.6) == pytest.approx(now + 10 * logic.DAY)
+    assert logic.calendar_due(now, 9, 8, 1) == now
+
+
+def dried(rate, hours, before=()):
+    """Return a pot that loses `rate` percent a day."""
+    pot = logic.Pot(last_seen=0, wet=100)
+    values = [*before, *(100 - rate / 24 * h for h in range(hours + 1))]
+    for hour, raw in enumerate(values):
+        logic.add_sample(pot, 30, (hour + 1) * logic.HOUR, raw)
+    return pot, len(values) * logic.HOUR
+
+
+def test_days_left():
+    pot, now = dried(10, 48)
+    assert logic.days_left(pot, 30, now) == pytest.approx(5, abs=0.1)
+    assert logic.days_left(pot, 30, now, 2) == pytest.approx(2.5, abs=0.1)
+    # Watering in between: only what came after it counts.
+    pot, now = dried(10, 30, before=[60, 58, 56, 54])
+    assert logic.days_left(pot, 30, now) == pytest.approx(5.75, abs=0.1)
+
+
+def test_no_forecast_without_a_reason():
+    assert logic.days_left(*_args(dried(10, 12))) is None  # too short
+    assert logic.days_left(*_args(dried(0.2, 60))) is None  # does not dry
+    assert logic.days_left(*_args(dried(1, 60))) is None  # too far away
+    assert logic.days_left(*_args(dried(40, 47))) is None  # below already
+    pot, now = dried(10, 48)
+    assert logic.days_left(pot, 30, now + 2 * logic.DAY) is None  # silent
+    assert logic.days_left(logic.Pot(last_seen=now), 30, now) is None
+
+
+def _args(dried_pot):
+    return dried_pot[0], 30, dried_pot[1]

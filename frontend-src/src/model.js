@@ -42,6 +42,18 @@ export function uniqueName(name, plants) {
   return result;
 }
 
+/** How many days the calendar really takes in the room as it is now. */
+export const daysHere = (plant) => Math.max(1, Math.round((plant.interval * 100) / plant.room.demand));
+
+/** The spots that make sense with this heating. The chosen one always stays in the list. */
+export function spotsFor(heating, chosen = null) {
+  const hidden = { radiators: ['floor_heated'], floor: ['floor', 'sill_radiator'], other: ['floor_heated', 'sill_radiator'] }[heating] ?? [];
+  return ['floor_heated', 'floor', 'sill_radiator', 'sill', 'raised'].filter((spot) => spot === chosen || !hidden.includes(spot));
+}
+
+/** "18 °C", in the unit of Home Assistant. The catalogue and the server speak Celsius. */
+export const degrees = (celsius, unit = '°C') => `${Math.round(unit === '°F' ? celsius * 1.8 + 32 : celsius)} ${unit}`.replace('-', '−');
+
 /** Whole days from today to an ISO date. */
 export function daysUntil(iso, today = new Date()) {
   const [y, m, d] = iso.split('-').map(Number);

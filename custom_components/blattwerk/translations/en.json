@@ -4,7 +4,19 @@
     "step": {
       "user": {
         "title": "Blattwerk",
-        "description": "Tells you for every plant when it needs water. Afterwards you find Blattwerk in the sidebar, where you add your plants."
+        "description": "Tells you for every plant when it needs water. Afterwards you find Blattwerk in the sidebar, where you add your plants.",
+        "data": { "heating": "How is your home heated?" },
+        "data_description": { "heating": "A pot dries faster on a heated floor or above a radiator. You can change this later on the Blattwerk page." }
+      }
+    }
+  },
+  "selector": {
+    "heating": {
+      "options": {
+        "radiators": "Radiators",
+        "floor": "Underfloor heating",
+        "both": "Both",
+        "other": "Another way, for example a stove or air conditioning"
       }
     }
   },

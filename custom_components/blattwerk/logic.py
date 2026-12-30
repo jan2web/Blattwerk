@@ -7,7 +7,6 @@ A sensor delivers a raw value. For every pot it is translated to the pot's own s
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
 from math import isfinite
 
 HOUR = 3600
@@ -43,6 +42,13 @@ PLATEAU_BELOW = 40
 PLATEAU_FALL = 1
 PLATEAU_TIME = 3 * DAY
 PLATEAU_MIN_SAMPLES = 3
+
+# The forecast: how fast the pot dried in the last days, in percent a day.
+RATE_OVER = 4 * DAY
+RATE_MIN_TIME = DAY
+RATE_MIN = 0.5
+WATERED_RISE = 8
+FORECAST_MAX = 60
 
 SAMPLE_EVERY = HOUR
 SAMPLE_KEEP = 35 * DAY
@@ -206,11 +212,34 @@ def _find_plateau(pot: Pot, now: float) -> None:
         pot.dry = after
 
 
-def calendar_due(last: date, interval: int) -> date:
-    """Return the day of the next watering for a plant without a sensor."""
-    return last + timedelta(days=interval)
+def days_left(pot: Pot, threshold: float, now: float, faster: float = 1) -> float | None:
+    """Return the days until the pot reaches the threshold, as fast as it dried so far.
+
+    `faster` is how much faster than in these days the room dries the pot now.
+    """
+    value = percent(pot)
+    if value is None or trouble(pot, now) or value <= threshold:
+        return None
+    window = [(ts, _scaled(pot, raw)) for ts, raw in pot.samples if ts > now - RATE_OVER]
+    # Only what came after the last watering.
+    for index in range(len(window) - 1, 0, -1):
+        if window[index][1] - window[index - 1][1] > WATERED_RISE:
+            window = window[index:]
+            break
+    if not window or window[-1][0] - window[0][0] < RATE_MIN_TIME:
+        return None
+    first, last = window[0], window[-1]
+    rate = (first[1] - last[1]) / (last[0] - first[0]) * DAY
+    if rate < RATE_MIN:
+        return None
+    days = (value - threshold) / (rate * faster)
+    return days if days <= FORECAST_MAX else None
 
 
-def calendar_state(last: date | None, interval: int, today: date) -> str:
-    """Return good or thirsty for a plant without a sensor."""
-    return "good" if last and today < calendar_due(last, interval) else "thirsty"
+def calendar_due(counted_at: float, used: float, interval: int, demand: float) -> float:
+    """Return when a plant without a sensor needs water.
+
+    `used` are the days of the interval that are used up at `counted_at`. In dry, warm
+    air a day counts more than one, in a cool or dark room less.
+    """
+    return counted_at + max(0.0, interval - used) / demand * DAY

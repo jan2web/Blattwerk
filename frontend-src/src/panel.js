@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import './chart.js';
 import { icon } from './icons.js';
-import { byRoom, count, daysUntil, searchSpecies, uniqueName } from './model.js';
+import { byRoom, count, daysHere, daysUntil, degrees, searchSpecies, spotsFor, uniqueName } from './model.js';
 import { isGerman, strings } from './strings.js';
 import { styles } from './styles.js';
 
@@ -15,6 +15,7 @@ class BlattwerkPanel extends LitElement {
     route: { attribute: false },
     panel: { attribute: false },
     _plants: { state: true },
+    _heating: { state: true },
     _catalog: { state: true },
     _failed: { state: true },
     _history: { state: true },
@@ -71,6 +72,7 @@ class BlattwerkPanel extends LitElement {
     this._unsubscribe = this.hass.connection.subscribeMessage(
       (data) => {
         this._plants = data.plants;
+        this._heating = data.heating;
         this._failed = false;
       },
       { type: 'blattwerk/subscribe' },
@@ -158,7 +160,7 @@ class BlattwerkPanel extends LitElement {
 
   async _water(plant) {
     if (!(await this._do(() => this._call('water', { plant: plant.id })))) return;
-    this._toast(!plant.sensor ? this.t.toastWater(plant.interval) : plant.calibrated ? this.t.toastMute : this.t.toastCalibrate);
+    this._toast(!plant.sensor ? this.t.toastWater(daysHere(plant)) : plant.calibrated ? this.t.toastMute : this.t.toastCalibrate);
   }
 
   _speciesName(id) {
@@ -168,7 +170,7 @@ class BlattwerkPanel extends LitElement {
   _status(plant) {
     const { t } = this;
     if (plant.state === 'learning') return plant.calibrating_since ? t.calibrating : t.notCalibrated;
-    if (plant.state === 'good' && plant.next) return t.inDays(Math.max(1, daysUntil(plant.next)));
+    if (plant.state === 'good' && plant.next && !plant.sensor) return t.inDays(Math.max(1, daysUntil(plant.next)));
     return t.state[plant.state];
   }
 
@@ -247,6 +249,7 @@ class BlattwerkPanel extends LitElement {
           </button>`;
         })}</section>`,
       )}
+      ${this.admin ? html`<section><h3>${t.home}</h3>${this._row('heating', this._heating ? '' : 'o', t.heating, this._heating ? t.heatings[this._heating] : t.choose, () => { this._sheet = { kind: 'heating' }; })}</section>` : nothing}
     </div>`;
   }
 
@@ -267,15 +270,19 @@ class BlattwerkPanel extends LitElement {
         ${plant.moisture === null ? nothing : html`<div class="bar" aria-hidden="true"><i style="width:${plant.moisture}%"></i><u style="left:${plant.threshold}%"></u></div>`}
         ${plant.trouble ? html`<p>${t.trouble[plant.trouble]}</p>` : nothing}
         ${learning && plant.calibration_failed ? html`<p>${t.calibrateFailed}</p>` : nothing}
-        ${learning ? html`<p>${plant.calibrating_since ? this._calibrating(plant) : t.waterHow}</p>` : html`<p>${plant.sensor ? t.rule(type, plant.threshold) : t.ruleDays(plant.interval)}</p>`}
+        ${learning ? html`<p>${plant.calibrating_since ? this._calibrating(plant) : t.waterHow}</p>` : html`<p>${this._rule(plant, type)}</p>`}
+        ${plant.sensor && plant.state === 'good' && plant.next ? html`<p>${t.forecast(daysUntil(plant.next))}</p>` : nothing}
         ${plant.last_watered && !learning ? html`<p>${t.lastWatered(this._when(new Date(plant.last_watered)))}</p>` : nothing}
       </div>
       ${plant.calibrating_since ? nothing : html`<button class="act wide ${due || learning ? 'blue' : ''}" ?disabled=${this._busy} @click=${() => this._water(plant)}>${icon('drop')}${learning ? t.waterJust : t.water}</button>`}
       ${plant.sensor
         ? html`<div class="card"><h3>${t.history}</h3>${this._history?.length ? html`<blattwerk-chart .history=${this._history} .threshold=${plant.threshold} .t=${t} .language=${this.hass.language} .label=${t.historyLabel(plant.moisture === null ? '–' : this._percent(plant.moisture), plant.threshold)}></blattwerk-chart>` : html`<p class="soft">${plant.calibrated ? t.loading : t.historyEmpty}</p>`}</div>`
         : nothing}
+      ${this._viewLikes(plant)}
       <section>
+        ${plant.species ? html`<button class="pill" @click=${() => { this._sheet = { kind: 'care', plant }; }}><span class="g">${icon('book')}</span><span class="x"><small>${t.careSub}</small><b>${t.care}</b></span></button>` : nothing}
         ${this._row('leaf', 'g', t.species, plant.species ? this._speciesName(plant.species) || t.own : `${t.own}, ${type}`, () => { this._sheet = { kind: 'species', plant, query: '' }; })}
+        ${this._row('spot', plant.room.warm_spot ? 'o' : 'g', t.spot, plant.spot ? t.spots[plant.spot] : t.spotNone, () => { this._sheet = { kind: 'spot', plant }; })}
         ${plant.watering === 'calendar' ? nothing : this._row('sensor', 'a', t.sensor, plant.sensor ? sensor?.attributes.friendly_name || plant.sensor : t.noSensor, () => this._openSensors({ plant, title: plant.name }))}
         ${plant.sensor
           ? this._row('limit', 'a', t.threshold, this._percent(plant.threshold), () => { this._sheet = { kind: 'threshold', plant, value: plant.threshold }; })
@@ -287,6 +294,61 @@ class BlattwerkPanel extends LitElement {
           : nothing}
       </section>
     </div>`;
+  }
+
+  _rule(plant, type) {
+    const { t } = this;
+    if (plant.sensor) return t.rule(type, plant.threshold);
+    const here = daysHere(plant);
+    return here === plant.interval ? t.ruleDays(here) : t.ruleRoom(plant.interval, here);
+  }
+
+  _degrees(celsius) {
+    return degrees(celsius, this.hass.config?.unit_system?.temperature);
+  }
+
+  // "18 bis 24 °C", the unit only once.
+  _range([low, high]) {
+    return this.t.range(this._degrees(low).split(' ')[0], this._degrees(high));
+  }
+
+  // What the plant likes and what the sensors in its room say right now.
+  _viewLikes(plant) {
+    const { t } = this;
+    const { room } = plant;
+    const species = this._species.get(plant.species);
+    const calendar = plant.watering === 'calendar';
+    const warmth = room.soil_temperature ?? room.soil_guess ?? room.temperature;
+    const line = (name, color, label, ideal, now) => ideal || now !== null ? html`<li><span class=${color}>${icon(name)}</span><span class="x"><small>${label}</small>${ideal ? html`<b>${ideal}</b>` : nothing}</span>${now === null ? nothing : html`<span class="now"><small>${t.now}</small><b>${now}</b></span>`}</li>` : nothing;
+    const percent = (value) => (value === null ? null : this._percent(value));
+    const temperature = (value) => (value === null ? null : this._degrees(value));
+    const names = Object.values(room.sources).flat().map((id) => this.hass.states[id]?.attributes.friendly_name || id);
+    const hints = {
+      cold: () => t.hint.cold(this._degrees(warmth), this._degrees(species.soil[0])),
+      cool: () => t.hint.cool(this._degrees(warmth), this._degrees(species.soil[1])),
+      hot: () => t.hint.hot(this._degrees(warmth), this._degrees(species.soil[2])),
+      dry_air: () => t.hint.dry_air(percent(room.humidity), t.airIdeal[species.air]),
+      dark: () => t.hint.dark,
+    };
+    return html`<div class="card">
+      <h3>${species ? t.likes : t.climate}</h3>
+      ${species ? room.hints.map((hint) => html`<p class="hint"><span class="o">${icon('alert')}</span>${hints[hint]()}</p>`) : nothing}
+      <ul>
+        ${calendar ? nothing : line('drop', 'b', t.soilMoisture, t.soilMoistureIdeal(this._lowest(plant)), percent(plant.moisture))}
+        ${species ? line('warmth', 'o', calendar ? t.rootWarmth : t.soilWarmth, this._range(species.soil.slice(1)), room.soil_guess === null ? temperature(room.soil_temperature) : t.about(temperature(room.soil_guess))) : nothing}
+        ${line('room', 'g', t.temperature, null, temperature(room.temperature))}
+        ${line('air', 'b', t.airMoisture, species && t.airIdeal[species.air], percent(room.humidity))}
+        ${line('sun', 'a', t.light, species && t.lightIdeal[species.light], room.light === null ? null : `${room.light} lx`)}
+      </ul>
+      <p>${t.drying(room.demand)}${room.resting ? ` ${t.resting}` : ''}</p>
+      ${room.warm_spot ? html`<p>${t.spotWarm[plant.spot]}</p>` : nothing}
+      <p class="soft">${names.length ? t.climateFrom([...new Set(names)].join(', ')) : plant.area_id ? t.climateNone : t.climateNoRoom}</p>
+    </div>`;
+  }
+
+  // Below this moisture it is time for water.
+  _lowest(plant) {
+    return plant.threshold ?? this._catalog.watering[plant.watering].threshold;
   }
 
   // One setting: a button for admins, plain information for everybody else.
@@ -364,14 +426,14 @@ class BlattwerkPanel extends LitElement {
   }
 
   _finish({ species, watering, title }, sensor) {
-    this._sheet = { kind: 'finish', species, watering, sensor: sensor?.entity_id ?? null, name: species ? uniqueName(title, this._plants) : '', area_id: sensor?.area_id ?? null };
+    this._sheet = { kind: 'finish', species, watering, sensor: sensor?.entity_id ?? null, name: species ? uniqueName(title, this._plants) : '', area_id: sensor?.area_id ?? null, spot: null };
   }
 
   async _add(sheet, watered) {
-    const { species, watering, sensor, name, area_id } = sheet;
+    const { species, watering, sensor, name, area_id, spot } = sheet;
     let id;
     const done = await this._do(async () => {
-      ({ id } = await this._call('add', { name, species, watering, sensor, area_id, watered }));
+      ({ id } = await this._call('add', { name, species, watering, sensor, area_id, spot, watered }));
     });
     if (!done) return;
     this._sheet = null;
@@ -382,7 +444,7 @@ class BlattwerkPanel extends LitElement {
 
   _viewSheet(sheet) {
     const { t } = this;
-    const views = { species: this._sheetSpecies, watering: this._sheetWatering, sensors: this._sheetSensors, finish: this._sheetFinish, threshold: this._sheetThreshold, interval: this._sheetInterval, name: this._sheetName, confirm: this._sheetConfirm };
+    const views = { species: this._sheetSpecies, watering: this._sheetWatering, sensors: this._sheetSensors, finish: this._sheetFinish, threshold: this._sheetThreshold, interval: this._sheetInterval, name: this._sheetName, spot: this._sheetSpot, heating: this._sheetHeating, care: this._sheetCare, confirm: this._sheetConfirm };
     const [title, body] = views[sheet.kind].call(this, sheet);
     return html`<div class="sheet">
       <header><h2 id="sheet-title">${title}</h2><button class="round" aria-label=${t.close} @click=${this._close}>${icon('close')}</button></header>
@@ -457,6 +519,10 @@ class BlattwerkPanel extends LitElement {
     return [
       t.finish,
       html`${this._nameAndRoom(sheet)}
+        <label>${t.spot}<select @change=${(e) => this._set({ spot: e.target.value || null })}>
+          <option value="" ?selected=${!sheet.spot}>${t.spotNone}</option>
+          ${spotsFor(this._heating).map((spot) => html`<option value=${spot} ?selected=${sheet.spot === spot}>${t.spots[spot]}</option>`)}
+        </select></label>
         <div class="state">
           <div class="top"><b>${sheet.sensor ? t.notCalibrated : t.ruleDays(this._catalog.watering[sheet.watering].interval)}</b></div>
           <p>${sheet.sensor ? t.waterHow : t.waterCalendar}</p>
@@ -464,6 +530,48 @@ class BlattwerkPanel extends LitElement {
         </div>
         <button class="act blue wide" ?disabled=${blocked} @click=${() => this._add(sheet, true)}>${icon('drop')}${t.waterJust}</button>
         <button class="act wide" ?disabled=${blocked} @click=${() => this._add(sheet, false)}>${sheet.sensor ? t.waterLater : t.waterStill}</button>`,
+    ];
+  }
+
+  _sheetSpot({ plant }) {
+    const { t } = this;
+    return [
+      t.spotTitle,
+      html`<div class="list">
+          ${spotsFor(this._heating, plant.spot).map((spot) => html`<button class="pill ${plant.spot === spot ? 'green' : ''}" aria-pressed=${plant.spot === spot} ?disabled=${this._busy} @click=${() => this._update(plant, { spot })}><span class=${plant.spot === spot ? '' : 'g'}>${icon('spot')}</span><span class="x"><small>${t.spotHint[spot]}</small><b>${t.spots[spot]}</b></span></button>`)}
+        </div>
+        ${this._heating ? nothing : html`<button class="act wide" @click=${() => { this._sheet = { kind: 'heating' }; }}>${icon('heating')}${t.heatingTitle}</button>`}`,
+    ];
+  }
+
+  _sheetHeating() {
+    const { t } = this;
+    return [
+      t.heatingTitle,
+      html`<p class="soft">${t.heatingText}</p>
+        <div class="list">
+          ${Object.entries(t.heatings).map(([heating, name]) => html`<button class="pill ${this._heating === heating ? 'green' : ''}" aria-pressed=${this._heating === heating} ?disabled=${this._busy} @click=${() => this._confirmed(() => this._call('heating', { heating }))}><span class=${this._heating === heating ? '' : 'o'}>${icon('heating')}</span><span class="x"><b>${name}</b></span></button>`)}
+        </div>`,
+    ];
+  }
+
+  _sheetCare({ plant }) {
+    const { t } = this;
+    const species = this._species.get(plant.species);
+    const calendar = species.water === 'calendar';
+    const end = species.mix === 'bog' ? t.guideWaterBog : calendar ? t.guideWaterTank : t.guideWaterEnd;
+    const part = (name, color, title, ...text) => html`<section class="part"><h3><span class=${color}>${icon(name)}</span>${title}</h3>${text.filter(Boolean).map((line) => html`<p>${line}</p>`)}</section>`;
+    return [
+      t.careOf(species[this.lang]),
+      html`<p class="soft">${species.bot}</p>
+        ${part('leaf', 'g', t.guideTip, species['tip_' + this.lang])}
+        ${part('drop', 'b', t.guideWater, t.guideWaterText[species.water], calendar ? null : t.guideMoisture(this._catalog.watering[species.water].threshold), end)}
+        ${part('sun', 'a', t.guideLight, t.guideLightText[species.light])}
+        ${part('warmth', 'o', t.guideWarmth, t.guideWarmthText(this._range(species.soil.slice(1)), this._degrees(species.soil[0])), species.soil[0] > 0 ? t.guideWarmthCold : null, species.rest ? t.guideRest(this._range(species.rest)) : null)}
+        ${part('air', 'b', t.guideAir, t.guideAirText[species.air])}
+        ${part('plus', 'g', t.guideFeed, species.feed ? t.guideFeedText(species.feed) : t.guideFeedNever)}
+        ${part('redo', '', t.guideSoil, t.guideMix[species.mix])}
+        ${part('alert', species.pets === 'safe' ? 'g' : 'o', t.guidePets, t.pet[species.pets ?? 'unknown'])}`,
     ];
   }
 

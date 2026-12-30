@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
-from math import isfinite
 from typing import Any, TypedDict
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -32,16 +31,26 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.uuid import random_uuid_hex
 
-from . import logic
+from . import logic, room_logic
 from .catalog import Species
-from .const import DOMAIN, SIGNAL_CHANGED, STORAGE_KEY, STORAGE_VERSION
+from .const import (
+    CONF_HEATING,
+    DOMAIN,
+    SIGNAL_CHANGED,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .rooms import Reading, Rooms, number
 
 TICK = timedelta(minutes=10)
 SAVE_DELAY = 60
+# A plant with a sensor remembers for so long how fast its room usually dries.
+USUAL_OVER = timedelta(days=3)
 
 
 class PlantError(Exception):
@@ -65,17 +74,15 @@ class Plant(TypedDict):
     interval: int | None
     sensor: str | None
     last_watered: str | None
+    # Without a sensor: the days of the interval that are used up, counted until when,
+    # and the day it became due. A due day does not move any more.
+    used: float
+    counted_at: float
+    due: str | None
+    # Where it stands, one of room_logic.SPOTS.
+    spot: str | None
     # The memory of the pot, only with a sensor.
     pot: dict[str, Any] | None
-
-
-def _number(state: State | None) -> float | None:
-    """Return the value of a sensor, or None when it has none."""
-    try:
-        value = float(state.state)  # type: ignore[union-attr]
-    except (AttributeError, ValueError):
-        return None
-    return value if isfinite(value) else None
 
 
 class PlantManager:
@@ -90,6 +97,9 @@ class PlantManager:
         self.catalog = catalog
         self.plants: dict[str, Plant] = {}
         self._pots: dict[str, logic.Pot] = {}
+        self._rooms = Rooms(hass)
+        self._readings: dict[str, Reading] = {}
+        self._usual: dict[str, float] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True
         )
@@ -102,6 +112,10 @@ class PlantManager:
         """Load the plants and start listening."""
         for plant in (await self._store.async_load() or {}).get("plants", []):
             pot = plant["pot"]
+            if "counted_at" not in plant:
+                # Stored by the first beta, which knew the last watering only.
+                self._start_counting(plant)
+            plant.setdefault("spot", None)
             self.plants[plant["id"]] = plant
             if pot is not None:
                 self._pots[plant["id"]] = logic.Pot(**pot)
@@ -121,6 +135,13 @@ class PlantManager:
                 dr.EVENT_DEVICE_REGISTRY_UPDATED, self._async_device_changed
             )
         )
+        # Before that most sensors have no value yet.
+        self.entry.async_on_unload(async_at_started(self.hass, self._async_started))
+
+    @callback
+    def _async_started(self, hass: HomeAssistant) -> None:
+        self._read_rooms()
+        self.async_notify()
 
     async def async_stop(self) -> None:
         """Stop listening and save."""
@@ -153,6 +174,7 @@ class PlantManager:
     async def _async_changed(self) -> None:
         """After every change by a person: listen, tell and save at once."""
         self._async_listen()
+        self._read_rooms()
         self.async_notify()
         await self._store.async_save(self._data())
 
@@ -182,7 +204,10 @@ class PlantManager:
     @callback
     def _async_tick(self, now: datetime) -> None:
         """Time passes: a sensor falls silent, a calendar day begins."""
-        if self._read_all():
+        # The time since the last tick belongs to the air of the last tick.
+        counted = self._count()
+        self._read_rooms(remember=True)
+        if self._read_all() or counted:
             self._async_save_soon()
         self.async_notify()
 
@@ -196,9 +221,8 @@ class PlantManager:
         return any(read)
 
     def _read(self, plant: Plant, state: State | None) -> bool:
-        if (raw := _number(state)) is None:
+        if state is None or (raw := number(state.state)) is None:
             return False
-        assert state is not None
         logic.add_sample(
             self._pots[plant["id"]],
             self.threshold(plant),
@@ -206,6 +230,95 @@ class PlantManager:
             raw,
         )
         return True
+
+    # --- The room
+
+    def _read_rooms(self, *, remember: bool = False) -> None:
+        """Read the sensors around all plants."""
+        now = dt_util.utcnow()
+        for key, plant in self.plants.items():
+            device = self._device(key)
+            self._readings[key] = self._rooms.read(
+                device.area_id if device else None,
+                plant["sensor"],
+                now,
+                remember=remember,
+            )
+            demand = self.demand(key)
+            if remember and key in self._usual:
+                step = TICK / USUAL_OVER
+                self._usual[key] += (demand - self._usual[key]) * step
+            else:
+                self._usual.setdefault(key, demand)
+
+    def _daylight(self) -> float:
+        return room_logic.day_length(
+            self.hass.config.latitude, dt_util.now().timetuple().tm_yday
+        )
+
+    def _climate(self, key: str) -> room_logic.Climate:
+        return self._readings.get(key, Reading()).climate
+
+    def _resting(self, key: str) -> bool:
+        """Return whether the plant has its winter rest."""
+        plant = self.plants[key]
+        species = self.catalog.get(plant["species"] or "")
+        return room_logic.is_resting(
+            species.get("rest") if species else None,
+            plant["watering"],
+            self._climate(key),
+            self._daylight(),
+        )
+
+    @property
+    def heating(self) -> str | None:
+        """Return how the home is heated. None: not chosen yet."""
+        return self.entry.options.get(CONF_HEATING)
+
+    def _spot_warmth(self, key: str) -> float:
+        """Return how much warmer than the room the pot is where it stands."""
+        reading = self._readings.get(key, Reading())
+        heated = reading.heated
+        if heated is None:
+            heated = room_logic.heating_season(
+                dt_util.now().month, self.hass.config.latitude
+            )
+        return room_logic.spot_warmth(
+            self.plants[key]["spot"], reading.climate, heated=heated
+        )
+
+    def demand(self, key: str) -> float:
+        """Return how fast the plant uses water in its room. 1 is normal."""
+        return room_logic.demand(
+            self._climate(key),
+            self._daylight(),
+            resting=self._resting(key),
+            extra=self._spot_warmth(key),
+        )
+
+    def _start_counting(self, plant: Plant) -> None:
+        """Count the days since the last watering, each as one."""
+        now = dt_util.utcnow()
+        last = dt_util.parse_datetime(plant["last_watered"] or "")
+        plant["used"] = (now - last) / timedelta(days=1) if last else 0.0
+        plant["counted_at"] = now.timestamp()
+        plant["due"] = None
+
+    def _count(self) -> bool:
+        """Use up the interval of the plants without a sensor."""
+        now = dt_util.utcnow().timestamp()
+        counted = False
+        for key, plant in self.plants.items():
+            if plant["sensor"] or not plant["last_watered"]:
+                continue
+            due = self.next_watering(key)
+            if due and due <= dt_util.now().date():
+                plant["due"] = due.isoformat()
+            days = max(0.0, now - plant["counted_at"]) / logic.DAY
+            plant["used"] += days * self.demand(key)
+            plant["counted_at"] = now
+            counted = True
+        return counted
 
     # --- Registries
 
@@ -261,6 +374,7 @@ class PlantManager:
     ) -> None:
         """Show a new name or room that was set in Home Assistant."""
         if event.data["action"] == "update":
+            self._read_rooms()
             self.async_notify()
 
     # --- What the plants look like
@@ -276,19 +390,13 @@ class PlantManager:
         """Return the days between waterings without a sensor."""
         return plant["interval"] or logic.WATERING[plant["watering"]][1]
 
-    def _last_day(self, plant: Plant) -> date | None:
-        if (last := dt_util.parse_datetime(plant["last_watered"] or "")) is None:
-            return None
-        return dt_util.as_local(last).date()
-
     def state(self, key: str) -> str:
         """Return learning, good, thirsty or check."""
         plant = self.plants[key]
         if plant["sensor"]:
             return logic.pot_state(self._pots[key], dt_util.utcnow().timestamp())
-        return logic.calendar_state(
-            self._last_day(plant), self.interval(plant), dt_util.now().date()
-        )
+        due = self.next_watering(key)
+        return "good" if due and dt_util.now().date() < due else "thirsty"
 
     def moisture(self, key: str) -> float | None:
         """Return the moisture in percent of the pot's own scale."""
@@ -299,11 +407,77 @@ class PlantManager:
         return logic.percent(pot)
 
     def next_watering(self, key: str) -> date | None:
-        """Return the day of the next watering, known without a sensor only."""
+        """Return the day of the next watering, with a sensor an estimate."""
         plant = self.plants[key]
-        if plant["sensor"] or (last := self._last_day(plant)) is None:
+        now = dt_util.utcnow().timestamp()
+        if plant["sensor"]:
+            if self.state(key) != "good":
+                return None
+            demand = self.demand(key)
+            left = logic.days_left(
+                self._pots[key],
+                self.threshold(plant),
+                now,
+                demand / self._usual.get(key, demand),
+            )
+            if left is None:
+                return None
+            due = now + left * logic.DAY
+        elif plant["last_watered"] is None:
             return None
-        return logic.calendar_due(last, self.interval(plant))
+        elif plant["due"]:
+            return date.fromisoformat(plant["due"])
+        else:
+            due = logic.calendar_due(
+                plant["counted_at"],
+                plant["used"],
+                self.interval(plant),
+                self.demand(key),
+            )
+        return dt_util.as_local(dt_util.utc_from_timestamp(due)).date()
+
+    def _room_dict(self, key: str) -> dict[str, Any]:
+        """Return the room of a plant as the page shows it."""
+        plant = self.plants[key]
+        reading = self._readings.get(key, Reading())
+        climate = reading.climate
+
+        def rounded(value: float | None, digits: int = 0) -> float | None:
+            return None if value is None else round(value, digits or None)
+
+        species = self.catalog.get(plant["species"] or "")
+        resting = self._resting(key)
+        extra = self._spot_warmth(key)
+        guessed = (
+            climate.temperature + extra
+            if extra
+            and climate.temperature is not None
+            and climate.soil_temperature is None
+            else None
+        )
+        return {
+            "temperature": rounded(climate.temperature, 1),
+            "humidity": rounded(climate.humidity),
+            "light": rounded(reading.lux),
+            "soil_temperature": rounded(climate.soil_temperature, 1),
+            # The soil on a warm spot without a sensor in it, and whether it is warm.
+            "soil_guess": rounded(guessed),
+            "warm_spot": extra > 0,
+            "sources": reading.sources,
+            # In steps of 5 %, so that the page does not move all the time.
+            "demand": round(self.demand(key) * 20) * 5,
+            "resting": resting,
+            "hints": room_logic.hints(
+                climate,
+                soil=species["soil"],
+                light=species["light"],
+                air=species["air"],
+                resting=resting,
+                extra=extra,
+            )
+            if species
+            else [],
+        }
 
     def history(self, key: str) -> list[list[float]]:
         """Return the hourly moisture."""
@@ -322,6 +496,7 @@ class PlantManager:
             "id": key,
             "name": (device and device.name_by_user) or plant["name"],
             "area_id": device.area_id if device else None,
+            "spot": plant["spot"],
             "species": plant["species"],
             "watering": plant["watering"],
             "sensor": plant["sensor"],
@@ -332,6 +507,7 @@ class PlantManager:
             "interval": None if pot else self.interval(plant),
             "next": due.isoformat() if due else None,
             "last_watered": plant["last_watered"],
+            "room": self._room_dict(key),
             "calibrating_since": pot.calibrating_since if pot else None,
             "calibration_failed": pot.calibration_failed if pot else False,
             "calibrated": pot is not None and pot.wet is not None,
@@ -359,7 +535,7 @@ class PlantManager:
                     "entity_id": state.entity_id,
                     "name": state.name,
                     "area_id": area_id if areas.async_get_area(area_id or "") else None,
-                    "value": _number(state),
+                    "value": number(state.state),
                     "used_by": used.get(state.entity_id),
                 }
             )
@@ -417,6 +593,7 @@ class PlantManager:
         watering: str | None = None,
         sensor: str | None = None,
         area_id: str | None = None,
+        spot: str | None = None,
         watered: bool = False,
     ) -> str:
         """Add a plant. `watered` means: watered well just now."""
@@ -438,6 +615,10 @@ class PlantManager:
             interval=None,
             sensor=sensor,
             last_watered=now.isoformat() if watered else None,
+            used=0.0,
+            counted_at=now.timestamp(),
+            due=None,
+            spot=spot,
             pot=None,
         )
         if sensor:
@@ -467,15 +648,22 @@ class PlantManager:
             self._check_sensor(new["sensor"], key)
         if "area_id" in changes:
             self._check_area(changes["area_id"])
-        for field in ("threshold", "interval"):
+        for field in ("threshold", "interval", "spot"):
             if field in changes:
                 new[field] = changes[field]
+        if new["spot"] != plant["spot"]:
+            self._usual.pop(key, None)
 
         if new["sensor"] != plant["sensor"]:
             self._pots.pop(key, None)
             if new["sensor"]:
                 self._pots[key] = logic.Pot(last_seen=dt_util.utcnow().timestamp())
+        interval, sensor = self.interval(plant), plant["sensor"]
         plant.update(new)  # type: ignore[typeddict-item]
+        if plant["sensor"] != sensor:
+            self._start_counting(plant)
+        elif self.interval(plant) != interval:
+            plant["due"] = None
         if key in self._pots:
             logic.threshold_changed(self._pots[key], self.threshold(plant))
 
@@ -487,11 +675,25 @@ class PlantManager:
             devices.async_update_device(device_id, area_id=changes["area_id"])
         await self._async_changed()
 
+    async def async_set_heating(self, heating: str) -> None:
+        """Remember how the home is heated. Pots on the floor follow."""
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, CONF_HEATING: heating}
+        )
+        for key, plant in self.plants.items():
+            spot = plant["spot"]
+            plant["spot"] = room_logic.SPOT_AFTER[heating].get(spot or "", spot)
+            if plant["spot"] != spot:
+                self._usual.pop(key, None)
+        await self._async_changed()
+
     async def async_delete(self, key: str) -> None:
         """Delete a plant with its device."""
         self._plant(key)
         self.plants.pop(key)
         self._pots.pop(key, None)
+        self._readings.pop(key, None)
+        self._usual.pop(key, None)
         if device := self._device(key):
             dr.async_get(self.hass).async_remove_device(device.id)
         await self._async_changed()
@@ -501,6 +703,7 @@ class PlantManager:
         plant = self._plant(key)
         now = dt_util.utcnow()
         plant["last_watered"] = now.isoformat()
+        self._start_counting(plant)
         if (pot := self._pots.get(key)) is not None:
             if pot.wet is None:
                 logic.start_calibration(pot, now.timestamp())

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { byRoom, chartPieces, count, daysUntil, searchSpecies, uniqueName } from '../src/model.js';
+import { byRoom, chartPieces, count, daysHere, daysUntil, degrees, searchSpecies, spotsFor, uniqueName } from '../src/model.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
 const first = (query, lang = 'de') => searchSpecies(catalog, query, lang)[0]?.[lang];
@@ -51,4 +51,27 @@ test('the line breaks where the sensor was silent', () => {
   const at = (h) => [now - h * hour, 50];
   assert.deepEqual(chartPieces([at(500), at(40), at(39), at(20), at(1)], now).map((p) => p.length), [2, 1, 1]);
   assert.deepEqual(chartPieces([], now), []);
+});
+
+test('days of the calendar in this room', () => {
+  const days = (interval, demand) => daysHere({ interval, room: { demand } });
+  assert.equal(days(10, 100), 10);
+  assert.equal(days(10, 145), 7);
+  assert.equal(days(14, 50), 28);
+  assert.equal(days(1, 160), 1);
+});
+
+test('temperatures in the unit of Home Assistant', () => {
+  assert.equal(degrees(18.4), '18 °C');
+  assert.equal(degrees(-5), '−5 °C');
+  assert.equal(degrees(20, '°F'), '68 °F');
+});
+
+test('offers only spots that fit the heating', () => {
+  assert.deepEqual(spotsFor('floor'), ['floor_heated', 'sill', 'raised']);
+  assert.deepEqual(spotsFor('radiators'), ['floor', 'sill_radiator', 'sill', 'raised']);
+  assert.deepEqual(spotsFor('other'), ['floor', 'sill', 'raised']);
+  assert.equal(spotsFor('both').length, 5);
+  assert.equal(spotsFor(null).length, 5);
+  assert.ok(spotsFor('floor', 'sill_radiator').includes('sill_radiator'));
 });

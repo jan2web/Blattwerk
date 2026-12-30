@@ -42,3 +42,12 @@
 5. **`frontend-src/`**: overview, plant page, add flow, edit sheets; pure helpers in `model.js` with tests.
 6. **Try it in a throwaway Home Assistant** with made-up sensors, as admin and as guest, on phone and desktop width, including restart.
 7. **README**, read the whole code once more against the spec.
+
+## Added after beta 1
+
+- Catalogue with care data, see `pflanzendaten.md`. The page builds the care guide from the fields and one tip per plant.
+- `room_logic.py` (pure) and `rooms.py` (registries, states): the climate around a plant. It scales how fast the interval is used up; a day that is due stays due.
+- A forecast for plants with a sensor, from their own drying curve and the climate now.
+- Plants stored by beta 1 get the new keys on start.
+- The heating of the home is an option of the config entry, asked at setup and changeable on the page. Every plant can have a spot. On a heated floor (+3 °C) or above a radiator (+2 °C) the pot counts as warmer than the room. These two numbers are guesses: sources agree on the effect but give no measurements. A soil temperature sensor replaces them.
+- Heated means: a thermostat of the room is heating, or it is October to April (north) and not all thermostats are off.

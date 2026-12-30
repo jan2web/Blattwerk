@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.blattwerk import logic
+from custom_components.blattwerk import logic, room_logic
 from custom_components.blattwerk.catalog import load_catalog
 
 ENTRIES = json.loads(
@@ -15,7 +15,7 @@ ENTRIES = json.loads(
 
 
 def test_size_and_ids():
-    assert len(ENTRIES) >= 150
+    assert len(ENTRIES) >= 280
     assert len(load_catalog()) == len(ENTRIES)
 
 
@@ -26,10 +26,32 @@ def test_unique(field):
 
 
 def test_complete():
+    optional = {"alt", "rest", "pets"}
     for entry in ENTRIES:
-        assert set(entry) - {"alt"} == {"id", "de", "en", "bot", "water"}
-        assert all(entry.values()), entry
+        assert set(entry) - optional == {
+            *("id", "de", "en", "bot", "water", "light", "air", "soil"),
+            *("feed", "mix", "tip_de", "tip_en"),
+        }, entry
+        assert all(value or key == "feed" for key, value in entry.items()), entry
         assert entry["water"] in logic.WATERING, entry
+        assert entry["light"] in room_logic.LIGHT_NEEDED, entry
+        assert entry["air"] in room_logic.AIR_NEEDED, entry
+        assert entry.get("pets", "safe") in ("toxic", "safe"), entry
+        assert entry["feed"] in (0, 2, 4, 8), entry
+
+
+def test_temperatures():
+    for entry in ENTRIES:
+        lowest, low, high = entry["soil"]
+        assert -25 <= lowest < low < high <= 30, entry
+        if "rest" in entry:
+            assert lowest <= entry["rest"][0] < entry["rest"][1] < high, entry
+
+
+def test_every_tip_is_its_own():
+    for field in ("tip_de", "tip_en"):
+        assert len({entry[field] for entry in ENTRIES}) == len(ENTRIES)
+        assert max(len(entry[field]) for entry in ENTRIES) <= 220
 
 
 def test_examples_from_the_design():
