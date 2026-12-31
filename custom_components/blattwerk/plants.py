@@ -143,11 +143,13 @@ class Plant(TypedDict):
 
 
 class Room(TypedDict):
-    """What a person told once about a room: its windows and its heating."""
+    """What a person told once about a room: door, windows and heating."""
 
     # Spot on the plan and direction in degrees of every window.
     windows: list[list[int]]
     heating: str
+    # The spot of the door. It only shows from where to look at the plan.
+    door: NotRequired[int | None]
     # What measuring found out: the fields of light.Correction, `share` and `at`.
     light: NotRequired[dict[str, Any]]
 
@@ -182,6 +184,8 @@ class PlantManager:
         self.rooms: dict[str, Room] = {}
         # None: nobody was asked yet.
         self.house: House | None = None
+        # The look of the page, one of LOOKS. None: like the Nordlicht dashboard.
+        self.look: str | None = None
         self.reminders: dict[str, reminders.Reminder] = {}
         self.measuring = measuring.Measuring(self, None)
         self.book = Plantbook(hass, entry)
@@ -204,6 +208,7 @@ class PlantManager:
         for room in self.rooms.values():
             plan.upgrade(room)  # type: ignore[arg-type]
         self.house = stored.get("house")
+        self.look = stored.get("look")
         self.reminders = {item["id"]: item for item in stored.get("reminders", [])}
         self.measuring = measuring.Measuring(self, stored.get("measuring"))
         for plant in stored.get("plants", []):
@@ -277,6 +282,7 @@ class PlantManager:
             ],
             "rooms": self.rooms,
             "house": self.house,
+            "look": self.look,
             "reminders": list(self.reminders.values()),
             "measuring": self.measuring.data,
         }
@@ -1152,12 +1158,19 @@ class PlantManager:
         await self._async_changed()
 
     async def async_set_room(
-        self, area_id: str, windows: list[list[int]], heating: str
+        self,
+        area_id: str,
+        windows: list[list[int]],
+        heating: str,
+        door: int | None = None,
     ) -> None:
-        """Remember the windows and the heating of a room."""
+        """Remember the door, the windows and the heating of a room."""
         self._check_area(area_id)
         before = self.rooms.get(area_id)
-        room = Room(windows=sorted(windows), heating=heating)
+        # Where a window is there is no door.
+        if door in (spot for spot, _ in windows):
+            door = None
+        room = Room(windows=sorted(windows), heating=heating, door=door)
         if before and before["windows"] == room["windows"]:
             if "light" in before:
                 room["light"] = before["light"]
@@ -1167,6 +1180,11 @@ class PlantManager:
         for key in self.plants:
             if (device := self._device(key)) and device.area_id == area_id:
                 self._usual.pop(key, None)
+        await self._async_changed()
+
+    async def async_set_look(self, look: str | None) -> None:
+        """Choose the look of the page. None: like the Nordlicht dashboard."""
+        self.look = look
         await self._async_changed()
 
     async def async_delete(self, key: str) -> None:

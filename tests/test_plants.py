@@ -441,6 +441,23 @@ async def test_data_of_beta_3(hass, entry, manager):
     await again.async_stop()
 
 
+async def test_door_and_look(hass, entry, manager):
+    area = ar.async_get(hass).async_create("Zimmer").id
+    await manager.async_set_room(area, [[7, 180]], "floor", 10)
+    manager.rooms[area]["light"] = {"share": 0.8}
+    # The door moves, the windows stay: what was measured is still true.
+    await manager.async_set_room(area, [[7, 180]], "floor", 1)
+    assert (manager.rooms[area]["door"], manager.rooms[area]["light"]) == (1, {"share": 0.8})
+    await manager.async_set_look("pop")
+    again = PlantManager(hass, entry, manager.catalog)
+    await again.async_start()
+    assert (again.rooms[area]["door"], again.look) == (1, "pop")
+    await again.async_stop()
+    # Not in the middle of a window.
+    await manager.async_set_room(area, [[7, 180]], "floor", 7)
+    assert manager.rooms[area]["door"] is None
+
+
 async def test_wet_soil_in_winter_is_not_told_too_late(hass, clock, manager, monkeypatch):
     key = await calibrated(hass, clock, manager, "aloe_vera")
     monkeypatch.setattr(manager, "demand", lambda key: 0.3)

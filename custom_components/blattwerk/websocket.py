@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import care, logic, measuring, phone, plan, reminders, room_logic
-from .const import DOMAIN, SIGNAL_CHANGED
+from .const import DOMAIN, LOOKS, SIGNAL_CHANGED
 from .plantbook import PlantbookError
 from .plants import PlantError, PlantManager
 
@@ -80,6 +80,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_delete,
         ws_recalibrate,
         ws_room,
+        ws_look,
         ws_light,
         ws_care,
         ws_phones,
@@ -155,6 +156,7 @@ def ws_subscribe(
             "reminders": [dict(item) for item in manager.reminders.values()],
             "measuring": manager.measuring.as_dict(),
             "book": manager.book.connected,
+            "look": manager.look,
         }
         if data != last:
             last = deepcopy(data)
@@ -284,11 +286,20 @@ async def ws_recalibrate(manager: PlantManager, msg: dict[str, Any]) -> None:
         vol.Required("area_id"): str,
         vol.Required("windows"): _WINDOWS,
         vol.Required("heating"): vol.In(room_logic.HEATINGS),
+        vol.Optional("door"): vol.Any(None, vol.In(range(plan.WINDOWS))),
     },
 )
 async def ws_room(manager: PlantManager, msg: dict[str, Any]) -> None:
     """Set up a room: once, before its first plant."""
-    await manager.async_set_room(msg["area_id"], msg["windows"], msg["heating"])
+    await manager.async_set_room(
+        msg["area_id"], msg["windows"], msg["heating"], msg.get("door")
+    )
+
+
+@_command("look", {vol.Required("look"): vol.Any(None, vol.In(LOOKS))})
+async def ws_look(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Choose the look of the page for everybody."""
+    await manager.async_set_look(msg["look"])
 
 
 @_command(

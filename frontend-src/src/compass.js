@@ -4,15 +4,24 @@ import { headingOf, steadier } from './model.js';
 const EVENT = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
 const PATIENCE = 4000;
 
-/** Browsers tell the direction only on phones and tablets, and only over a safe connection. */
-export const hasCompass = () => window.isSecureContext && 'DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches;
+const mobile = () => matchMedia('(pointer: coarse)').matches;
 
-/** iPhones and new browsers ask first, and only while a tap is being handled. After a no there is just no value. */
+/** Browsers tell the direction only on phones and tablets, and only over a safe connection. */
+export const hasCompass = () => window.isSecureContext && 'DeviceOrientationEvent' in window && mobile();
+
+/** A phone could measure if the page came over https. Without that an iPhone refuses and does not even ask. */
+export const needsHttps = () => !window.isSecureContext && mobile();
+
+/**
+ * iPhones and new browsers ask first, and only while a tap is being handled. False: the answer was no. An iPhone
+ * remembers that until its app is started again, and gives it by itself to a page inside a page of somebody else.
+ */
 export async function askForCompass() {
   try {
-    await window.DeviceOrientationEvent.requestPermission?.();
+    return (await window.DeviceOrientationEvent.requestPermission?.()) !== 'denied';
   } catch {
     // Not every app around a browser can ask. The compass finds out by itself whether values come.
+    return true;
   }
 }
 

@@ -4,7 +4,8 @@ import { repeat } from 'lit/directives/repeat.js';
 import './chart.js';
 import './compass.js';
 import { disc, icon } from './icons.js';
-import { byRoom, careGroups, daysHere, daysUntil, degrees, joined, nearestWindow, away, upcoming, warmthOf, warnings, windowAt } from './model.js';
+import { findLook, looks, USUAL } from './looks.js';
+import { byRoom, careGroups, daysHere, daysUntil, degrees, fromDoor, joined, nearestWindow, away, upcoming, warmthOf, warnings, windowAt } from './model.js';
 import { calm, fly, glide, leave, rowsAfter, rowsBefore } from './motion.js';
 import { pictureOf, pot } from './pictures.js';
 import { year } from './plan.js';
@@ -15,10 +16,14 @@ import { styles } from './styles.js';
 const CALIBRATE_FOR = 6 * 3600;
 const TASK_ICONS = { feed: 'feed', prune: 'cut', repot: 'pot', dust: 'wipe', rest: 'rest' };
 const WARN_ICONS = { hot: ['warmth', 'red'], cold: ['cold', 'blue'], cool: ['cold', 'blue'], damp: ['air', 'blue'], dry_air: ['air', 'warn'] };
+// Shown until the dashboards are read, so that the page does not change its colours while it opens.
+const LAST_LOOK = 'blattwerk:look';
+// Behind the plants in the colourful look.
+const TILES = ['#ffd900', '#54c4ff', '#ff8fc7', '#b18cff'];
 const VERDICTS = { perfect: ['check', 'good'], good: ['check', 'good'], much_sun: ['sun', 'warn'], burning: ['sun', 'red'], dark: ['cloud', 'warn'], too_dark: ['cloud', 'red'] };
 
 class BlattwerkPanel extends Sheets(LitElement) {
-  static styles = styles;
+  static styles = [styles, looks];
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -31,11 +36,18 @@ class BlattwerkPanel extends Sheets(LitElement) {
     // The open sheet: { step, back, ... } or null.
     _sheet: { state: true },
     _busy: { state: true },
+    // The look of the Nordlicht dashboard, null if there is none.
+    _nordlicht: { state: true },
   };
 
   constructor() {
     super();
     this._sheet = null;
+    try {
+      this._last = localStorage.getItem(LAST_LOOK);
+    } catch {
+      // Not allowed to remember anything.
+    }
     // Light for every place, by windows and need. It takes a moment to calculate.
     this._grids = new Map();
   }
@@ -68,6 +80,21 @@ class BlattwerkPanel extends Sheets(LitElement) {
     this.lang = isGerman(this.hass?.language) ? 'de' : 'en';
     this.admin = Boolean(this.hass?.user?.is_admin);
     if (this._sheet?.plant && this._data && !this._plantOf(this._sheet.plant)) this._sheet = null;
+    this._wear();
+  }
+
+  // The look that was chosen, else the one of Nordlicht.
+  _wear() {
+    const known = this._data && (this._data.look || this._nordlicht !== undefined);
+    const look = (known ? this._data.look ?? this._nordlicht : this._last) || USUAL;
+    this.setAttribute('look', look);
+    if (!known || look === this._last) return;
+    this._last = look;
+    try {
+      localStorage.setItem(LAST_LOOK, look);
+    } catch {
+      // Then the page finds it out again next time.
+    }
   }
 
   // What was on the page before, so that it can glide to its new place.
@@ -121,6 +148,9 @@ class BlattwerkPanel extends Sheets(LitElement) {
       this._failed = true;
     };
     this._unsubscribe.catch(failed);
+    findLook(this.hass).then((look) => {
+      this._nordlicht = look;
+    });
     this._call('catalog').then((catalog) => {
       this._species = new Map(catalog.species.map((entry) => [entry.id, entry]));
       this._catalog = catalog;
@@ -315,11 +345,11 @@ class BlattwerkPanel extends Sheets(LitElement) {
     return t.fromWindow(t.windowNames[near[1] / 45], (Math.round(Math.hypot(...away(near, cell)) * 2) / 2).toLocaleString(this.lang));
   }
 
-  _verdict(windows, cell, grid) {
+  _verdict({ windows, door = null }, cell, grid) {
     const { t } = this;
     if (!grid) return html`<div class="note verdict" role="status">${disc('sun')}<span class="x"><small>${t.counting}</small></span></div>`;
     const { kind, fits, winter } = grid.cells[cell];
-    return html`<div class="note verdict" role="status">${disc(...VERDICTS[kind])}<span class="x"><b>${t.verdict[kind]}</b><small>${this._placeName(windows, cell)}${fits && winter ? `. ${t.winterSlow}` : ''}</small></span></div>`;
+    return html`<div class="note verdict" role="status">${disc(...VERDICTS[kind])}<span class="x"><b>${t.verdict[kind]}</b><small>${this._placeName(windows, cell)}${door === null ? '' : t.fromDoor(t.doorSides[fromDoor(door, cell)])}${fits && winter ? `. ${t.winterSlow}` : ''}</small></span></div>`;
   }
 
   // --- Views
@@ -362,8 +392,8 @@ class BlattwerkPanel extends Sheets(LitElement) {
     return { key, row: action ? html`<button data-k=${key} ?disabled=${this._busy} @click=${action}>${inside}</button>` : html`<div class=${thin ? 'thin' : ''} data-k=${key}>${inside}</div>` };
   }
 
-  _list(lines) {
-    return html`<div class="card list">${repeat(lines, (line) => line.key, (line) => line.row)}</div>`;
+  _list(lines, kind = '') {
+    return html`<div class="card list ${kind}">${repeat(lines, (line) => line.key, (line) => line.row)}</div>`;
   }
 
   _done(what, action) {
@@ -445,13 +475,9 @@ class BlattwerkPanel extends Sheets(LitElement) {
 
   _viewHome() {
     const { t } = this;
-    const { plants, reminders, house, book } = this._data;
+    const { plants, reminders } = this._data;
     const dry = plants.filter((plant) => plant.state === 'thirsty').length;
     const wet = plants.filter((plant) => plant.soaked !== null).length;
-    const settings = [
-      ...(house ? [this._line('tell', disc('bell'), t.tellRow, house.time && house.phones.length ? t.tellAt(house.time, house.phones.length) : t.tellNever, { action: () => this._openTell() })] : []),
-      ...(book ? [this._line('book', disc('book'), t.bookRow, t.bookRowSub, { action: () => this._ask({ title: t.bookForget, text: t.bookForgetText, label: t.bookForgetGo, action: () => this._call('book_disconnect') }) })] : []),
-    ];
     const next = upcoming(plants, reminders).slice(0, 4).map(({ key, days, plant, reminder }) => ({
       key,
       row: html`<div class="thin" data-k=${key}><span class="x">${reminder ? `${plant.name}: ${reminder.text}` : t.waterPlant(plant.name)}</span><small class="end">${this._dayName(days)}${reminder ? `, ${reminder.time}` : ''}</small></div>`,
@@ -460,19 +486,39 @@ class BlattwerkPanel extends Sheets(LitElement) {
       <div class="head">
         ${this._menu()}
         <div><h1>Blattwerk</h1><small>${wet && !dry ? t.tooWet(wet) : t.needWater(dry)}</small></div>
-        ${this.admin ? html`<button class="round" aria-label=${t.add} @click=${() => this._startAdd()}>${icon('plus')}</button>` : nothing}
+        ${this.admin ? html`<button class="round" aria-label=${t.add} @click=${() => this._startAdd()}>${icon('plus')}</button>${this._dots()}` : nothing}
       </div>
-      ${this._list(this._todo())}
+      ${this._list(this._todo(), 'todo')}
       ${next.length ? html`<section data-k="next"><h2>${t.upcoming}</h2>${this._list(next)}</section>` : nothing}
       ${repeat(byRoom(plants, this.hass.areas, t.noRoom, this.lang), (room) => room.name, (room) => html`<section data-k="r-${room.name}"><h2>${room.name}</h2>
         ${repeat(room.plants, (plant) => plant.id, (plant) => this._viewCard(plant))}</section>`)}
-      ${this.admin && settings.length ? html`<section><h2>${t.settingsAdmin}</h2>${this._list(settings)}</section>` : nothing}
     </div>`;
+  }
+
+  _dots(plant) {
+    const { t } = this;
+    return html`<button class="round" aria-haspopup="dialog" aria-label=${plant ? t.settingsOf(plant.name) : t.settings} @click=${() => this._openMenu(plant)}>${icon('more')}</button>`;
+  }
+
+  // The rows of the menu for the whole home.
+  _settings() {
+    const { t } = this;
+    const { house, book, look } = this._data;
+    const row = (key, name, title, sub, open) => this._line(`s-${key}`, disc(name), title, sub, { action: () => this._fromMenu(open) });
+    return { rows: [
+      row('tell', 'bell', t.tellRow, house?.time && house.phones.length ? t.tellAt(house.time, house.phones.length) : t.tellNever, () => this._openTell()),
+      ...(book ? [row('book', 'book', t.bookRow, t.bookRowSub, () => this._ask({ title: t.bookForget, text: t.bookForgetText, label: t.bookForgetGo, action: () => this._call('book_disconnect') }))] : []),
+      row('look', 'look', t.look, look ? t.looks[look] : this._nordlicht ? t.lookNow(t.looks[this._nordlicht]) : t.lookAuto, () => this._next('look')),
+    ] };
+  }
+
+  _tile(plant) {
+    return `--tile:${TILES[this._data.plants.indexOf(plant) % TILES.length]}`;
   }
 
   _viewCard(plant) {
     const due = plant.state === 'thirsty';
-    return html`<button class="card plant" data-k="p-${plant.id}" @click=${() => this._go(plant.id)}>
+    return html`<button class="card plant" style=${this._tile(plant)} data-k="p-${plant.id}" @click=${() => this._go(plant.id)}>
       ${pot(this._picture(plant), due)}
       <span class="x"><b>${plant.name}</b><small class=${due || plant.state === 'check' ? 'thirsty' : ''}>${this._status(plant)}</small>
         ${plant.moisture === null ? nothing : html`<span class="level"><i class=${due ? 'low' : ''} style="width:${plant.moisture}%"></i></span>`}</span>
@@ -489,8 +535,8 @@ class BlattwerkPanel extends Sheets(LitElement) {
     const warned = [...this._soakedLines(plant), ...warnings([plant]).map((warning) => this._warnLine(warning))];
     const own = this._data.reminders.filter((reminder) => reminder.plant === plant.id);
     return html`<div class="app">
-      <div class="head"><button class="round" aria-label=${t.allPlants} @click=${() => this._go(null)}>${icon('back')}</button><div><h1>${plant.name}</h1></div></div>
-      <div class="hero">${pot(this._picture(plant), due)}<div>
+      <div class="head"><button class="round" aria-label=${t.allPlants} @click=${() => this._go(null)}>${icon('back')}</button><div><h1>${plant.name}</h1></div>${this.admin ? this._dots(plant) : nothing}</div>
+      <div class="hero" style=${this._tile(plant)}>${pot(this._picture(plant), due)}<div>
         <span class="number">${plant.moisture === null ? html`<small>${plant.sensor ? this._status(plant) : t.noSensorShort}</small>` : html`${plant.moisture}<small> ${t.moist}</small>`}</span>
         ${plant.moisture === null && plant.sensor ? nothing : html`<p class=${due ? 'thirsty' : ''}>${due ? t.stateWaterNow : this._status(plant)}</p>`}
         <small>${this._roomName(plant.area_id)}</small>
@@ -500,8 +546,8 @@ class BlattwerkPanel extends Sheets(LitElement) {
       ${plant.trouble ? note('sensor', 'warn', t.stateCheck, t.trouble[plant.trouble]) : nothing}
       ${learning ? note('sensor', 'blue', plant.calibrating_since ? t.stateLearning : t.firstTitle, plant.calibrating_since ? (ready > new Date() ? t.calibratingText(this._when(ready)) : t.calibratingWait) : plant.calibration_failed ? t.calibrateFailed : t.firstText) : nothing}
       ${plant.species ? nothing : plant.own?.book ? note('book', 'warn', t.bookFrom, t.bookNote) : note('info', 'warn', t.ownTitle, t.ownSub)}
-      ${plant.noticed?.enough ? html`<div style="margin-top:12px">${this._list(this._noticedLine(plant))}</div>` : plant.noticed && due ? note('drop', 'blue', t.moreWater(plant.name), t.moreWaterSub(this._clock(plant.noticed.at))) : nothing}
-      ${warned.length ? html`<section data-k="warned"><h2>${t.warnings}</h2>${this._list(warned)}</section>` : nothing}
+      ${plant.noticed?.enough ? html`<div style="margin-top:12px">${this._list(this._noticedLine(plant), 'todo')}</div>` : plant.noticed && due ? note('drop', 'blue', t.moreWater(plant.name), t.moreWaterSub(this._clock(plant.noticed.at))) : nothing}
+      ${warned.length ? html`<section data-k="warned"><h2>${t.warnings}</h2>${this._list(warned, 'todo')}</section>` : nothing}
       ${this._viewCare(plant)}
       ${own.length || this.admin ? html`<section><h2>${t.reminders}</h2>${this._list([
         ...own.map((reminder) => this._line(`e-${reminder.id}`, disc('bell', 'light'), reminder.text, this._repeats(reminder), reminder.due ? { end: this._done(reminder.text, (e) => this._tick(e, () => this._call('reminder_done', { reminder: reminder.id }))) } : this.admin ? { action: () => this._openReminder(plant, reminder) } : {})),
@@ -510,7 +556,6 @@ class BlattwerkPanel extends Sheets(LitElement) {
       ${this._viewLight(plant)}
       ${plant.sensor ? html`<section><h2>${t.history}</h2><div class="card pad">${this._history?.length ? html`<blattwerk-chart .history=${this._history} .threshold=${plant.threshold} .t=${t} .language=${this.lang} .label=${t.historyLabel(plant.moisture === null ? '–' : this._percent(plant.moisture), plant.threshold)}></blattwerk-chart>` : html`<p class="calm">${plant.calibrated ? t.loading : t.historyEmpty}</p>`}</div></section>` : nothing}
       ${this._viewValues(plant)}
-      ${this.admin ? this._viewSettings(plant) : nothing}
     </div>`;
   }
 
@@ -536,7 +581,7 @@ class BlattwerkPanel extends Sheets(LitElement) {
     const best = grid && !grid.cells[plant.cell].fits && grid.best !== null && grid.cells[grid.best].fits ? grid.best : null;
     const measuring = this._data.measuring?.plant === plant.id;
     return html`<section><h2>${t.light}</h2>
-      ${this._verdict(room.windows, plant.cell, grid)}
+      ${this._verdict(room, plant.cell, grid)}
       ${grid ? html`<div class="card pad" style="margin-top:12px">${room.light ? html`<small>${t.measuredShare(Math.round(room.light.share * 100))}</small>` : nothing}${year({ t, lang: this.lang, months: grid.cells[plant.cell].months, need: grid.need })}</div>` : nothing}
       ${best === null ? nothing : html`<button class="pill wide" ?disabled=${!this.admin} @click=${() => this._openPlace(plant, best)}>${t.better(this._placeName(room.windows, best))}</button>`}
       ${measuring ? html`<div style="margin-top:12px">${this._list(this._measuringLine())}</div>` : this.admin && !room.light && room.windows.length ? html`<button class="note" @click=${() => this._openMeasure(plant)}>${disc('eye', 'light')}<span class="x"><b>${t.measureTip}</b><small>${t.measureTipSub}</small></span>${icon('go')}</button>` : nothing}
@@ -574,12 +619,13 @@ class BlattwerkPanel extends Sheets(LitElement) {
     return `${t.windowsOf(this._facings(room.windows))}. ${t.heating}: ${t.heatings[room.heating]}`;
   }
 
-  _viewSettings(plant) {
+  // The rows of the menu for one plant. Deleting stands apart from the rest.
+  _settingsOf(plant) {
     const { t } = this;
     const room = this._data.rooms[plant.area_id];
     const species = this._species.get(plant.species);
     const measured = this._data.measuring?.plant === plant.id;
-    const row = (key, name, title, sub, action) => this._line(`s-${key}`, disc(name), title, sub, { action });
+    const row = (key, name, title, sub, open, color) => this._line(`s-${key}`, disc(name, color), title, sub, { action: () => this._fromMenu(open) });
     const place = room && plant.cell !== null ? `${this._placeName(room.windows, plant.cell)}, ${t.spots[plant.spot] ?? ''}`.replace(/, $/, '') : t.placeMissing;
     const rows = [
       ...(room?.windows.length && plant.cell !== null && !measured ? [row('measure', 'sun', t.rowMeasure, t.rowMeasureSub, () => this._openMeasure(plant))] : []),
@@ -590,12 +636,14 @@ class BlattwerkPanel extends Sheets(LitElement) {
       ...(plant.calibrated ? [row('again', 'redo', t.rowRecalibrate, t.rowRecalibrateSub, () => this._ask({ plant: plant.id, title: t.rowRecalibrate, text: t.recalibrateText, label: t.rowRecalibrate, action: () => this._call('recalibrate', { plant: plant.id }) }))] : []),
       ...(plant.own ? [row('values', 'leaf', t.rowValues, t.rowValuesSub, () => this._openOwn(plant))] : []),
       row('name', 'pen', t.rowName, species ? `${species[this.lang]}, ${species.bot}` : t.own, () => { this._sheet = { step: 'name', back: [], plant: plant.id, name: plant.name }; }),
-      row('remove', 'bin', t.rowRemove, t.rowRemoveSub, () => this._ask({ plant: plant.id, title: t.removeTitle(plant.name), text: t.removeText, label: t.delete, danger: true, action: async () => {
+    ];
+    return {
+      rows,
+      danger: row('remove', 'bin', t.rowRemove, t.rowRemoveSub, () => this._ask({ plant: plant.id, title: t.removeTitle(plant.name), text: t.removeText, label: t.delete, danger: true, action: async () => {
         await this._call('delete', { plant: plant.id });
         this._go(null, true);
-      } })),
-    ];
-    return html`<section><h2>${t.settingsAdmin}</h2>${this._list(rows)}</section>`;
+      } }), 'red'),
+    };
   }
 }
 

@@ -84,26 +84,30 @@ export function joined(windows) {
 
 const neighbours = (spots, spot) => joined(spots.map((one) => [one, null])).find((group) => group.spots.includes(spot)).spots;
 
-// While somebody draws a room. `top` is where the upper wall faces, it follows from the window `lead`.
-// `own` are windows in slanted walls, which were changed on their own.
-export const emptyLayout = { spots: [], top: null, lead: null, own: {} };
+// While somebody draws a room. `own` are the directions somebody chose or confirmed, they stay as they are.
+// `top` is where the upper wall seems to face, from which the others are guessed. `door` is a spot like those of the windows.
+export const emptyLayout = { spots: [], top: null, own: {}, door: null };
+
+const sureSpot = (own, group) => group.find((spot) => spot in own);
 
 /** The windows of a layout. Their direction is null until one of them is known. */
 export function windowsOf({ spots, top, own }) {
   return joined(spots.map((spot) => [spot, null])).flatMap((group) => {
-    const changed = group.spots.find((spot) => spot in own);
-    const faces = top === null ? null : changed === undefined ? turned(top + 90 * wallOf(group.spots[0])) : own[changed];
+    const sure = sureSpot(own, group.spots);
+    const faces = sure !== undefined ? own[sure] : top === null ? null : turned(top + 90 * wallOf(group.spots[0]));
     return group.spots.map((spot) => [spot, faces]);
   });
 }
 
-/** The other way round: most windows agree where the upper wall faces, the others are slanted. */
-export function layoutOf(windows) {
-  const groups = joined(windows).map(({ spots, faces }) => ({ spots, faces, top: turned(faces - 90 * wallOf(spots[0])) }));
-  const votes = (top) => groups.filter((group) => group.top === top).length;
-  const lead = groups.reduce((best, group) => (best && votes(best.top) >= votes(group.top) ? best : group), null);
-  const own = Object.fromEntries(groups.filter((group) => group.top !== lead.top).flatMap(({ spots, faces }) => spots.map((spot) => [spot, faces])));
-  return { spots: windows.map(([spot]) => spot).sort((a, b) => a - b), top: lead?.top ?? null, lead: lead?.spots[0] ?? null, own };
+/** The first spots of all windows whose direction nobody has confirmed yet. */
+export const guessed = ({ spots, own }) => joined(spots.map((spot) => [spot, null])).filter((group) => sureSpot(own, group.spots) === undefined).map((group) => group.spots[0]);
+
+/** The other way round: what was saved is confirmed. Most windows agree where the upper wall faces. */
+export function layoutOf(windows, door = null) {
+  const tops = joined(windows).map(({ spots, faces }) => turned(faces - 90 * wallOf(spots[0])));
+  const votes = (top) => tops.filter((other) => other === top).length;
+  const top = tops.reduce((best, other) => (best !== null && votes(best) >= votes(other) ? best : other), null);
+  return { spots: windows.map(([spot]) => spot).sort((a, b) => a - b), top, own: Object.fromEntries(windows), door };
 }
 
 export function toggleSpot(layout, spot) {
@@ -112,15 +116,42 @@ export function toggleSpot(layout, spot) {
   return { ...layout, own, spots: layout.spots.filter((other) => other !== spot) };
 }
 
-/** A direction for one window. The first one turns the whole room, any other only itself. */
+/** Confirms the direction of one window. Only the guesses follow, and only the first one confirmed. */
 export function turnWindow(layout, spot, faces) {
-  const { spots, top, lead } = layout;
-  const group = neighbours(spots, spot);
-  const own = Object.fromEntries(Object.entries(layout.own).filter(([other]) => !group.includes(Number(other))));
-  const implied = turned(faces - 90 * wallOf(spot));
-  if (top === null || !spots.includes(lead) || group.includes(lead)) return { spots, top: implied, lead: spot, own };
-  if (implied !== top) for (const other of group) own[other] = faces;
-  return { spots, top, lead, own };
+  const group = neighbours(layout.spots, spot);
+  const others = Object.entries(layout.own).filter(([other]) => !group.includes(Number(other)));
+  const own = Object.fromEntries([...others, ...group.map((one) => [one, faces])]);
+  return { ...layout, own, top: layout.top === null || !others.length ? turned(faces - 90 * wallOf(spot)) : layout.top };
+}
+
+/** Where the middle of a spot is on a square wall to wall, and how far something in that wall is turned. */
+export function spotAt(spot, size) {
+  const along = size / 2 + ((spot % 3) - 1) * size * 0.32;
+  return [[along, 0, 0], [size, along, 90], [size - along, size, 180], [0, size - along, 270]][wallOf(spot)];
+}
+
+const spotsBy = (free, far) => Array.from({ length: 12 }, (_, spot) => [far(spotAt(spot, 1)), spot]).filter(([value, spot]) => value !== null && free(spot)).sort((a, b) => a[0] - b[0]);
+
+/** The free spot that is nearest to a point of the room, which is one wide: [how far, spot]. */
+export const nearestSpot = (x, y, windows) => spotsBy((spot) => !windows.some(([other]) => other === spot), ([a, b]) => Math.hypot(a - x, b - y))[0];
+
+/** The next free spot of the door in the direction of an arrow key. */
+export function moveDoor(door, key, windows) {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  if (!step) return door;
+  // Without a door yet it starts at the bottom, as if one stood in it.
+  if (door === null) return nearestSpot(0.5, 1, windows)[1];
+  const [x, y] = spotAt(door, 1);
+  const free = (spot) => spot !== door && !windows.some(([other]) => other === spot);
+  return spotsBy(free, ([a, b]) => ((a - x) * step[0] + (b - y) * step[1] > 0.05 ? Math.hypot(a - x, b - y) : null))[0]?.[1] ?? door;
+}
+
+/** Where a place is for somebody who stands in the door: one of nine words like "backLeft". */
+export function fromDoor(door, cell) {
+  const [x, y] = spotAt(door, 4);
+  const [dx, dy] = [(cell % 8) * 0.5 + 0.25 - x, Math.floor(cell / 8) * 0.5 + 0.25 - y];
+  const [deep, right] = [[dy, -dx], [-dx, -dy], [-dy, dx], [dx, dy]][wallOf(door)];
+  return (deep > 2.6 ? 'back' : deep < 1.3 ? 'front' : 'middle') + (right < -0.6 ? 'Left' : right > 0.6 ? 'Right' : '');
 }
 
 /** How far a place is from a window: [straight, sideways] in metres. */

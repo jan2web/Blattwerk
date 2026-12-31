@@ -271,7 +271,7 @@ async def test_another_heating_moves_the_spots(manager, kitchen):
 
 async def test_rooms_are_remembered(hass, entry, manager, kitchen):  # noqa: F811
     await manager.async_set_room(kitchen, [[10, 270], [1, 0]], "radiators")
-    assert manager.rooms == {kitchen: {"windows": [[1, 0], [10, 270]], "heating": "radiators"}}
+    assert manager.rooms == {kitchen: {"windows": [[1, 0], [10, 270]], "heating": "radiators", "door": None}}
     assert await refused(manager.async_set_room("gone", [], "floor")) == "no_area"
     again = PlantManager(hass, entry, manager.catalog)
     await again.async_start()

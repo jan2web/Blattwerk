@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { byRoom, careGroups, chartPieces, dayAfter, daysHere, daysUntil, degrees, emptyLayout, headingOf, joined, layoutOf, moveCell, nearestWindow, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, steadier, toggleSpot, turnWindow, uniqueName, upcoming, warnings, windowAt, windowsOf } from '../src/model.js';
+import { byRoom, careGroups, chartPieces, dayAfter, daysHere, daysUntil, degrees, emptyLayout, fromDoor, guessed, headingOf, joined, layoutOf, moveCell, moveDoor, nearestSpot, nearestWindow, outdoorSensor, searchSpecies, spotAt, spotOf, standOf, standsAt, steadier, toggleSpot, turnWindow, uniqueName, upcoming, warnings, windowAt, windowsOf } from '../src/model.js';
 
 const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
 const first = (query, lang = 'de') => searchSpecies(catalog, query, lang)[0]?.[lang];
@@ -84,27 +84,53 @@ test('the plan knows its windows', () => {
 
 const draw = (...spots) => spots.reduce(toggleSpot, emptyLayout);
 
-test('one window tells where all the others face', () => {
+test('one window tells where the others probably face', () => {
   const layout = draw(7, 10, 6);
   assert.deepEqual(windowsOf(layout), [[6, null], [7, null], [10, null]]);
   const turned = turnWindow(layout, 7, 135);
   assert.deepEqual(windowsOf(turned), [[6, 135], [7, 135], [10, 225]]);
   assert.deepEqual(joined(windowsOf(turned)), [{ spots: [6, 7], faces: 135 }, { spots: [10], faces: 225 }]);
-  // Corrected at the same window, everything follows. A new window knows its direction at once.
+  assert.deepEqual([guessed(layout), guessed(turned)], [[6, 10], [10]]);
+  // The only one that is confirmed was corrected: the guesses follow. A new window gets a guess at once.
   assert.deepEqual(windowsOf(toggleSpot(turnWindow(turned, 6, 180), 1)), [[1, 0], [6, 180], [7, 180], [10, 270]]);
 });
 
-test('a window in a slanted wall is changed alone', () => {
-  const slanted = turnWindow(turnWindow(draw(1, 4, 7), 1, 0), 4, 135);
-  assert.deepEqual(windowsOf(slanted), [[1, 0], [4, 135], [7, 180]]);
-  // It stays when the room is turned, and what was saved can be changed later.
-  assert.deepEqual(windowsOf(turnWindow(slanted, 1, 45)), [[1, 45], [4, 135], [7, 225]]);
-  assert.deepEqual(layoutOf(windowsOf(slanted)), slanted);
-  assert.deepEqual(turnWindow(slanted, 4, 90).own, {});
-  assert.deepEqual(toggleSpot(slanted, 4).own, {});
-  // Wider: the new part belongs to the same window.
-  assert.deepEqual(windowsOf(toggleSpot(slanted, 5)), [[1, 0], [4, 135], [5, 135], [7, 180]]);
+test('what was confirmed stays, whatever the other windows get', () => {
+  const directions = [45, 135, 270, 180];
+  let layout = draw(1, 4, 7, 10);
+  [1, 4, 7, 10].forEach((spot, n) => {
+    layout = turnWindow(layout, spot, directions[n]);
+    assert.deepEqual(windowsOf(layout).slice(0, n + 1).map(([, faces]) => faces), directions.slice(0, n + 1));
+  });
+  assert.deepEqual(guessed(layout), []);
+  // The first one again, and it is the only one that changes.
+  assert.deepEqual(windowsOf(turnWindow(layout, 1, 0)), [[1, 0], [4, 135], [7, 270], [10, 180]]);
+  // Saved and opened again, everything is still confirmed.
+  assert.deepEqual(windowsOf(turnWindow(layoutOf(windowsOf(layout), 2), 7, 225)), [[1, 45], [4, 135], [7, 225], [10, 180]]);
+  assert.equal(layoutOf(windowsOf(layout), 2).door, 2);
+  // Wider: the new part belongs to the same window. Taken away and drawn again, it is a guess.
+  assert.deepEqual(windowsOf(toggleSpot(layout, 5)).slice(1, 3), [[4, 135], [5, 135]]);
+  assert.deepEqual(guessed(toggleSpot(toggleSpot(layout, 4), 4)), [4]);
   assert.deepEqual(layoutOf([]), emptyLayout);
+});
+
+test('the door finds a free spot', () => {
+  assert.deepEqual(spotAt(1, 1), [0.5, 0, 0]);
+  assert.equal(nearestSpot(0.5, 0.9, [])[1], 7);
+  assert.notEqual(nearestSpot(0.5, 0.9, [[7, 180]])[1], 7);
+  assert.equal(moveDoor(null, 'ArrowUp', []), 7);
+  assert.equal(moveDoor(1, 'ArrowRight', []), 2);
+  assert.equal(moveDoor(1, 'ArrowRight', [[2, 0]]), 3);
+  assert.equal(moveDoor(1, 'ArrowUp', []), 1);
+  assert.equal(moveDoor(1, 'a', []), 1);
+});
+
+test('left and right are those of somebody in the door', () => {
+  // The pot in the upper left corner, seen from the middle of every wall.
+  assert.deepEqual([1, 4, 7, 10].map((door) => fromDoor(door, 0)), ['frontRight', 'backRight', 'backLeft', 'frontLeft']);
+  assert.equal(fromDoor(7, 3), 'back');
+  assert.equal(fromDoor(7, 59), 'front');
+  assert.equal(fromDoor(7, 35), 'middle');
 });
 
 test('the compass of a phone', () => {

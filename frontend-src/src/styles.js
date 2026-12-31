@@ -78,6 +78,8 @@ export const styles = css`
   .disc.blue { background: var(--blue); }
   a { color: var(--text); }
   ol { padding-inline-start: 22px; display: grid; gap: 4px; font-size: 14.5px; }
+  .last b { color: var(--red); }
+  .foot { text-align: center; }
   .thirsty { color: var(--warn) !important; font-weight: 600; }
 
   .plant { display: flex; align-items: center; gap: 14px; padding: 11px 20px 11px 14px; }
@@ -111,7 +113,7 @@ export const styles = css`
   .calm { color: var(--quiet); }
 
   .year { height: 112px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; position: relative; margin-top: 14px; }
-  .year i { display: block; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--light) 62%, #191c24); min-height: 3px; transition: height 0.7s var(--soft), background 0.5s; }
+  .year i { display: block; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--light) 62%, var(--sheet)); min-height: 3px; transition: height 0.7s var(--soft), background 0.5s; }
   .year i.low { background: #ffffff40; }
   .year u { position: absolute; inset-inline: 0; border-top: 2px dashed var(--text); transition: bottom 0.7s var(--soft); }
   .months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; text-align: center; margin: 5px 0 10px; }
@@ -132,6 +134,9 @@ export const styles = css`
   .once { justify-self: start; padding: 5px 13px; border-radius: 99px; background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); font-weight: 600; font-size: 13.5px; }
   .inside { padding-top: 8px; }
   .inside > p, .inside > small { padding: 0 4px; color: var(--quiet); }
+  /* Two steps with the same plan: it must not jump between them. */
+  .inside > .steady { min-height: 4.2em; }
+  .inside > .says { min-height: 2.8em; }
   .inside > .note { margin: 0; }
   .inside > .error { color: var(--red); font-weight: 600; }
   .tall { min-height: 60vh; align-content: start; }
@@ -175,6 +180,18 @@ export const styles = css`
   .spot { cursor: pointer; }
   .spot:focus-visible { outline-offset: -8px; }
   .window { animation: appear 0.4s; }
+  .wall { fill: #ffffff2e; }
+  .wall.aim { fill: var(--blue); }
+  .door[role] { cursor: grab; touch-action: none; outline: 0; }
+  .door[role]:active { cursor: grabbing; }
+  .door:focus-visible .grip { stroke: var(--text); stroke-width: 2; }
+  .door.glide, .door.glide text { transition: transform 0.22s var(--soft); }
+  .plan .door text { fill: var(--text); font-size: 14px; user-select: none; }
+  .gap { fill: var(--sheet); }
+  .leaf { fill: none; stroke: var(--blue); stroke-width: 5; stroke-linecap: round; }
+  .swing { fill: color-mix(in srgb, var(--blue) 22%, transparent); stroke: var(--blue); stroke-width: 1.5; stroke-dasharray: 3 4; }
+  .loose { animation: nudge 2.2s ease-in-out infinite; }
+  .door:active .loose { animation: none; }
   .facing { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center; }
   .rose { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .rose button { height: 50px; border-radius: 25px; background: var(--dent); text-align: center; font-weight: 600; }
@@ -213,6 +230,7 @@ export const styles = css`
     .plant:hover { background: rgba(32, 36, 47, 0.8); }
   }
   @keyframes up { from { transform: translateY(100%); } }
+  @keyframes nudge { 50% { transform: translateY(-7px); } }
   @keyframes rise { from { transform: translateY(16px); opacity: 0; } }
   @keyframes appear { from { opacity: 0; } }
   @keyframes slide { from { transform: translateX(var(--dx, 0)); opacity: 0; } }
