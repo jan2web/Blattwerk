@@ -1,4 +1,4 @@
-# Alle 283 Pflanzen und ihr bester Platz
+# Alle 284 Pflanzen und ihr bester Platz
 
 [English](plants.md) · **Deutsch**
 
@@ -232,6 +232,7 @@ Berechnet für Deutschland, ein übliches Fenster und den Platz genau davor. Bä
 | Rucola<br>*Eruca vesicaria* | **Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster | leicht feucht ist | 10–18 °C<br>nie unter 0 °C | ? | [Pflanze](https://plants.ces.ncsu.edu/plants/eruca-vesicaria/) |
 | Rundblättrige Korbmarante<br>*Goeppertia orbifolia* | **Etwas Schatten**<br>am Nordfenster, oder 1 bis 2 m hinter einem hellen Fenster | leicht feucht ist | 21–27 °C<br>nie unter 15 °C | ungiftig | [Pflanze](https://plants.ces.ncsu.edu/plants/goeppertia-orbifolia/) |
 | Rundblättrige Livistonie<br>*Livistona rotundifolia* | **Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster | leicht feucht ist | 21–27 °C<br>nie unter 13 °C | ? | – |
+| Rundblättriger Zwergpfeffer<br>*Peperomia rotundifolia* | **Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster | oben trocken ist | 18–24 °C<br>nie unter 13 °C | ungiftig | [Pflanze](https://plants.ces.ncsu.edu/plants/peperomia-rotundifolia/) |
 | Safran-Korbmarante<br>*Goeppertia crocata* | **Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster | leicht feucht ist | 21–27 °C<br>nie unter 16 °C | ungiftig | [Pflanze](https://plants.ces.ncsu.edu/plants/goeppertia-crocata/) |
 | Safranwurz<br>*Curcuma alismatifolia* | **Hell**<br>am Ost- oder Westfenster, oder 1 m hinter dem Südfenster | leicht feucht ist | 21–27 °C<br>nie unter 12 °C | ? | [Gattung](https://plants.ces.ncsu.edu/plants/curcuma/) |
 | Salbei<br>*Salvia officinalis* | **Viel Sonne**<br>direkt am Süd-, Ost- oder Westfenster | ganz trocken ist | 18–24 °C<br>nie unter −15 °C | ungiftig | [Pflanze](https://plants.ces.ncsu.edu/plants/salvia-officinalis/) |

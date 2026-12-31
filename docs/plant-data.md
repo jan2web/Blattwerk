@@ -2,13 +2,13 @@
 
 **English** · [Deutsch](pflanzendaten.md)
 
-This page says how Blattwerk gets its values, what rests on sources and what is an estimate. The values of every single plant are in the [list of all 283 plants](plants.md).
+This page says how Blattwerk gets its values, what rests on sources and what is an estimate. The values of every single plant are in the [list of all 284 plants](plants.md).
 
 ## What rests on sources and what does not
 
 | Value | Basis |
 |---|---|
-| Water, light, air, warmth | First set by hand, then compared with the plant database of NC State University (248 of the 283 entries, some of them only for the genus) and with the classes of the University of Georgia. Clear contradictions were changed |
+| Water, light, air, warmth | First set by hand, then compared with the plant database of NC State University (249 of the 284 entries, some of them only for the genus) and with the classes of the University of Georgia. Clear contradictions were changed |
 | Toxicity | Lists of the ASPCA and NC State University, partly by genus. If they disagree or say nothing, the catalogue says nothing |
 | Calculated light | Position of the sun and geometry, matched to a table published by the University of Illinois |
 | Pruning, repotting, wiping | Rules from the pages below. Which rule applies to which plant was decided by plant group, not proven one by one |

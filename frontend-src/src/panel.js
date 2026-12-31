@@ -503,11 +503,12 @@ class BlattwerkPanel extends Sheets(LitElement) {
   // The rows of the menu for the whole home.
   _settings() {
     const { t } = this;
-    const { house, book, look } = this._data;
+    const { house, book, look, photo } = this._data;
     const row = (key, name, title, sub, open) => this._line(`s-${key}`, disc(name), title, sub, { action: () => this._fromMenu(open) });
     return { rows: [
       row('tell', 'bell', t.tellRow, house?.time && house.phones.length ? t.tellAt(house.time, house.phones.length) : t.tellNever, () => this._openTell()),
       ...(book ? [row('book', 'book', t.bookRow, t.bookRowSub, () => this._ask({ title: t.bookForget, text: t.bookForgetText, label: t.bookForgetGo, action: () => this._call('book_disconnect') }))] : []),
+      row('camera', 'camera', t.photoBy, photo.by === 'ai' ? photo.name : photo.by === 'plantnet' ? t.photoPlantnet : photo.by === 'off' ? t.photoOff : t.photoNobody, () => this._openCamera()),
       row('look', 'look', t.look, look ? t.looks[look] : this._nordlicht ? t.lookNow(t.looks[this._nordlicht]) : t.lookAuto, () => this._next('look')),
     ] };
   }

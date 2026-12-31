@@ -1,4 +1,4 @@
-# All 283 plants and their best place
+# All 284 plants and their best place
 
 **English** · [Deutsch](pflanzen.md)
 
@@ -290,6 +290,7 @@ Calculated for Germany, a common window and the place straight in front of it. I
 | Thyme<br>*Thymus vulgaris* | **Full sun**<br>right at a south, east or west window | is dry all through | 18–24 °C<br>never below −15 °C | non-toxic | [Plant](https://plants.ces.ncsu.edu/plants/thymus-vulgaris/) |
 | Ti plant<br>*Cordyline fruticosa* | **Bright**<br>at an east or west window, or 1 m behind a south window | is dry at the top | 18–24 °C<br>never below 13 °C | toxic | [Plant](https://plants.ces.ncsu.edu/plants/cordyline-fruticosa/) |
 | Tomato<br>*Solanum lycopersicum* | **Full sun**<br>right at a south, east or west window | is slightly moist | 21–27 °C<br>never below 10 °C | toxic | [Plant](https://plants.ces.ncsu.edu/plants/solanum-lycopersicum/) |
+| Trailing jade<br>*Peperomia rotundifolia* | **Bright**<br>at an east or west window, or 1 m behind a south window | is dry at the top | 18–24 °C<br>never below 13 °C | non-toxic | [Plant](https://plants.ces.ncsu.edu/plants/peperomia-rotundifolia/) |
 | Tree aeonium<br>*Aeonium arboreum* | **Full sun**<br>right at a south, east or west window | is dry all through | 18–24 °C<br>never below 5 °C | ? | [Genus](https://plants.ces.ncsu.edu/plants/aeonium/) |
 | Tropical pitcher plant<br>*Nepenthes* | **Bright**<br>at an east or west window, or 1 m behind a south window | is still quite moist | 21–27 °C<br>never below 13 °C | ? | [Plant](https://plants.ces.ncsu.edu/plants/nepenthes/) |
 | Turmeric<br>*Curcuma longa* | **Bright**<br>at an east or west window, or 1 m behind a south window | is slightly moist | 21–27 °C<br>never below 12 °C | ? | [Plant](https://plants.ces.ncsu.edu/plants/curcuma-longa/) |

@@ -9,5 +9,6 @@ SIGNAL_CHANGED = f"{DOMAIN}_changed"
 # The looks of the page, named like those of Nordlicht.
 LOOKS = ("classic", "calm", "pop")
 CONF_HEATING = "heating"
+CONF_PHOTO = "photo"
 CONF_PLANTBOOK = "plantbook"
 STATIC_URL = "/blattwerk_static"

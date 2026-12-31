@@ -46,6 +46,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .photo import Photo
 from .plantbook import Plantbook
 from .rooms import Reading, Rooms, number
 
@@ -189,6 +190,7 @@ class PlantManager:
         self.reminders: dict[str, reminders.Reminder] = {}
         self.measuring = measuring.Measuring(self, None)
         self.book = Plantbook(hass, entry)
+        self.photo = Photo(hass, entry, catalog)
         self._pots: dict[str, logic.Pot] = {}
         self._rooms = Rooms(hass)
         self._readings: dict[str, Reading] = {}

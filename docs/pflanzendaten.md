@@ -2,13 +2,13 @@
 
 [English](plant-data.md) · **Deutsch**
 
-Hier steht, wie Blattwerk zu seinen Werten kommt, was belegt ist und was geschätzt. Die Werte jeder einzelnen Pflanze stehen in der [Liste aller 283 Pflanzen](pflanzen.md).
+Hier steht, wie Blattwerk zu seinen Werten kommt, was belegt ist und was geschätzt. Die Werte jeder einzelnen Pflanze stehen in der [Liste aller 284 Pflanzen](pflanzen.md).
 
 ## Was belegt ist und was nicht
 
 | Wert | Grundlage |
 |---|---|
-| Gießen, Licht, Luft, Wärme | Zuerst von Hand gesetzt, dann mit der Pflanzendatenbank der NC State University (248 der 283 Einträge, einen Teil davon nur auf Ebene der Gattung) und mit den Klassen der Universität Georgia verglichen. Wo sie klar widersprachen, wurde geändert |
+| Gießen, Licht, Luft, Wärme | Zuerst von Hand gesetzt, dann mit der Pflanzendatenbank der NC State University (249 der 284 Einträge, einen Teil davon nur auf Ebene der Gattung) und mit den Klassen der Universität Georgia verglichen. Wo sie klar widersprachen, wurde geändert |
 | Giftigkeit | Listen der ASPCA und der NC State University, zum Teil über die Gattung. Bei Widerspruch oder fehlender Angabe steht im Katalog nichts |
 | Lichtrechnung | Sonnenstand und Geometrie, abgeglichen mit einer veröffentlichten Tabelle der Universität Illinois |
 | Schneiden, Umtopfen, Abwischen | Regeln der Fachseiten unten. Welche Regel für welche Pflanze gilt, ist nach Pflanzengruppe zugeordnet, nicht einzeln belegt |

@@ -86,7 +86,7 @@ export const styles = css`
   .plant + .plant { margin-top: 12px; }
   .plant .x { display: grid; gap: 3px; }
   .pot { width: 62px; height: 68px; flex: none; display: block; overflow: visible; }
-  .leaves { transform-origin: 40px 60px; transition: transform 1s var(--soft), opacity 0.8s; }
+  .leaves { transform-origin: 50px 78px; transition: transform 1s var(--soft), opacity 0.8s; }
   .limp .leaves { transform: rotate(5deg); opacity: 0.86; }
   .level { display: block; height: 6px; border-radius: 3px; background: #ffffff1f; overflow: hidden; margin-top: 6px; }
   .level i { display: block; height: 100%; border-radius: 3px; background: var(--blue); transition: width 0.9s var(--soft), background 0.6s; }
@@ -150,7 +150,7 @@ export const styles = css`
   .pick em { display: block; font-style: normal; font-size: 13px; font-weight: 600; color: var(--good); }
   .pick.two { grid-template-columns: 1fr 1fr; }
   .pick.two > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .pick .pot { width: 44px; height: 48px; margin-inline-start: 3px; }
+  .pick .pot { width: 54px; height: 60px; margin: -4px 0; }
   .pictures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
   .pictures button { display: grid; place-items: center; padding: 10px 4px; border-radius: 28px; background: var(--dent); }
   .pictures .pot { width: 54px; height: 60px; }
@@ -199,6 +199,28 @@ export const styles = css`
   .rose span { display: grid; place-items: center; color: var(--red); transition: transform 0.5s var(--soft); }
   .hold { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; color: var(--quiet); }
   .pin { transition: transform 0.5s var(--soft); }
+  input[type='file'] { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
+  label:has([type='file']) { position: relative; cursor: pointer; }
+  label:has([type='file']:focus-visible) { outline: 2px solid #fff; outline-offset: 3px; }
+  .take { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 88px; padding: 14px 20px 14px 14px; border-radius: 34px; background: var(--text); color: var(--ink); }
+  .take small { color: #4b4f5a; }
+  .take .disc { width: 58px; height: 58px; background: var(--ink); color: var(--text); }
+  .take .icon { width: 28px; height: 28px; }
+  .who { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -6px 0; font-size: 14px; }
+  .who button { min-height: 44px; padding: 0 4px; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; flex: none; }
+  .or { display: flex; align-items: center; gap: 12px; color: var(--quiet); font-size: 14px; }
+  .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+  .shot { position: relative; height: 300px; border-radius: 30px; overflow: hidden; background: var(--dent); }
+  /* While it compares, the plants to choose from matter more. */
+  .shot:not(:has(i)) { height: 190px; }
+  .shot img, .mine { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot i { position: absolute; inset: 0 0 auto; height: 90px; background: linear-gradient(transparent, #ffffff3d); border-bottom: 2px solid #fff; animation: read 1.5s ease-in-out infinite alternate; }
+  @keyframes read { from { transform: translateY(-90px); } to { transform: translateY(210px); } }
+  .hit { display: flex; align-items: center; gap: 18px; }
+  .hit .pot { width: 150px; height: 165px; }
+  .hit .x { display: grid; gap: 8px; }
+  .mine { width: 84px; height: 84px; border-radius: 24px; flex: none; }
+  .sure { color: var(--good); font-weight: 600; }
   .scene { width: 100%; height: 130px; display: block; }
   .stage { display: grid; place-items: center; }
   .stage .pot { width: 130px; height: 143px; }

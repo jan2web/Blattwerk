@@ -6,9 +6,9 @@
 
 Deine Pflanzen sagen dir, wann sie Wasser brauchen. Blattwerk ist eine Integration für Home Assistant mit eigener Seite in der Seitenleiste. Sie arbeitet mit jedem Sensor für Bodenfeuchte, zum Beispiel an einem ESP32 mit ESPHome, und auch ganz ohne Sensor.
 
-| Was heute zu tun ist | Der beste Platz | Licht und Wasser |
-|---|---|---|
-| ![Liste für heute: Einblatt ist gegossen, Monstera gießen, Blätter abwischen, dazu die nächsten Tage](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list-de.jpg) | ![Raum von oben: grüne Felder sind gute Plätze, die Pflanze steht auf einem perfekten](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/place-de.jpg) | ![Licht am Platz für jeden Monat und die Kurve der Erdfeuchte](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant-de.jpg) |
+| Was heute zu tun ist | Pflanze per Foto finden | Der beste Platz | Licht und Wasser |
+|---|---|---|---|
+| ![Liste für heute: Einblatt ist gegossen, Monstera gießen, Blätter abwischen, dazu die nächsten Tage](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/list-de.jpg) | ![Pflanze hinzufügen: oben der Knopf „Foto machen“, darunter die Suche und Pflanzen mit eigener Zeichnung](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/photo-de.jpg) | ![Raum von oben: grüne Felder sind gute Plätze, die Pflanze steht auf einem perfekten](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/place-de.jpg) | ![Licht am Platz für jeden Monat und die Kurve der Erdfeuchte](https://raw.githubusercontent.com/jan2web/Blattwerk/main/images/plant-de.jpg) |
 
 Die Bilder zeigen erfundene Pflanzen. Die Seite gibt es auf Deutsch und Englisch.
 
@@ -24,7 +24,8 @@ Die Bilder zeigen erfundene Pflanzen. Die Seite gibt es auf Deutsch und Englisch
 - **Der beste Platz:** Einmal pro Raum ziehst du die Tür an ihre Wand, tippst an, wo die Fenster sind, und sagst, wohin sie zeigen, zum Beispiel nach Südwesten. Blattwerk berechnet dann das Licht für jeden Platz und das ganze Jahr und schlägt den besten vor. Dank der Tür weißt du immer, von wo du in den Raum schaust.
 - **Kompass:** Die Himmelsrichtung kann das Handy am Fenster selbst messen, wenn du Home Assistant über https öffnest. Sonst hilft die Kompass-App.
 - **Licht nachmessen:** Leg einen Lichtsensor oder Bewegungsmelder drei Tage neben die Pflanze. Danach stimmt die Rechnung für den ganzen Raum. Automationen, die an dem Gerät hängen, kann Blattwerk so lange pausieren und danach wieder einschalten.
-- **283 Pflanzen:** Zimmerpflanzen und Kräuter mit Pflegeanleitung. Du suchst nach dem deutschen, englischen oder botanischen Namen. [Alle Pflanzen, ihr bester Platz und Quellen zum Nachlesen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
+- **Pflanze per Foto finden:** Du weißt nicht, wie deine Pflanze heißt? Mach beim Hinzufügen ein Foto. Blattwerk schlägt sie dir vor, und du bestätigst. Das Foto erkennt eine KI, die du in Home Assistant eingerichtet hast, oder der kostenlose Dienst [Pl@ntNet](https://plantnet.org).
+- **284 Pflanzen:** Zimmerpflanzen und Kräuter mit Pflegeanleitung. 100 davon haben eine eigene Zeichnung, die anderen bekommen die ihrer ähnlichsten Verwandten. Du suchst nach dem deutschen, englischen oder botanischen Namen. [Alle Pflanzen, ihr bester Platz und Quellen zum Nachlesen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
 - **Eigene Pflanzen und Erinnerungen:** Fehlt eine Pflanze im Katalog, legst du sie mit deinen eigenen Werten an. Erinnerungen wie „Topf drehen“ stellst du auf Tag und Uhrzeit.
 - **Suche im Open Plantbook:** Diese freie Sammlung im Internet füllt die Werte einer eigenen Pflanze für dich aus. Du brauchst dort ein kostenloses Konto.
 - **Jeder Topf wird eingemessen:** 100 % heißt frisch gegossen, 0 % heißt trocken.
@@ -57,7 +58,7 @@ Kopiere den Ordner `custom_components/blattwerk` nach `/config/custom_components
 ## Einrichten
 
 1. Öffne Blattwerk in der Seitenleiste. Gib die Uhrzeit für Nachrichten ein und wähle die Handys.
-2. Such deine Pflanze und wähle den Sensor im Topf. Es erscheinen alle Sensoren mit der Geräteklasse „Feuchtigkeit“ (`moisture`) und der Einheit `%`.
+2. Mach ein Foto deiner Pflanze oder such sie und wähle den Sensor im Topf. Es erscheinen alle Sensoren mit der Geräteklasse „Feuchtigkeit“ (`moisture`) und der Einheit `%`.
 3. Wähle den Raum. Beim ersten Mal ziehst du die Tür an ihre Wand und tippst an, wo die Fenster sind. Dann gibst du an, wohin das erste Fenster zeigt. Für die anderen macht Blattwerk einen Vorschlag, den du bestätigst oder änderst. Was bestätigt ist, bleibt so. Zum Schluss sagst du, wie geheizt wird.
 4. Stell die Pflanze an den vorgeschlagenen Platz oder tippe an, wo sie steht.
 5. Gieß einmal kräftig und tippe auf **Gerade gegossen**. Mit Sensor ist der Topf nach sechs Stunden eingemessen.
@@ -77,12 +78,13 @@ Danach musst du nur noch gießen und abhaken.
 - **Sensoren im Raum:** Blattwerk nutzt die Sensoren des Bereichs, in dem die Pflanze steht: Temperatur, Luftfeuchte, Helligkeit und Thermostat. Der Sensor im Topf entscheidet weiterhin. Misst die Topfsonde auch Temperatur, gilt das als Erdtemperatur.
 - **Der Kompass bleibt still?** Er braucht https. Hast du die Frage deines iPhones einmal abgelehnt, fragt es erst wieder, wenn du die App ganz schließt und neu öffnest.
 - **Das berechnete Licht ist eine Schätzung.** Blattwerk kennt weder den Baum vor dem Fenster noch die Vorhänge. Deshalb lohnt sich das Nachmessen, am besten mit einem zweiten Lichtsensor draußen.
+- **Fotos** gehen ins Internet: zum Anbieter deiner KI, außer sie läuft bei dir zu Hause, oder zu Pl@ntNet in Frankreich. Das passiert nur, wenn du ein Foto machst. Blattwerk verkleinert es vorher, entfernt den Aufnahmeort und löscht es nach dem Erkennen. Je nach Anbieter kostet eine KI einen kleinen Betrag. Pl@ntNet braucht ein kostenloses Konto. Ändern oder abschalten kannst du das bei den drei Punkten unter „Wer erkennt die Fotos?“. Die Erkennung kann sich irren, vergleich also kurz.
 - **Open Plantbook:** Blattwerk fragt dort nur an, wenn du auf die Suche tippst, und schickt nur den Suchtext, die gewählte Pflanze und die Sprache. Die Werte hat Blattwerk nicht geprüft.
 - Ohne die Companion App siehst du alles auf der Seite, nur ohne Nachricht.
 
 ## Zum Nachlesen
 
-- [Alle 283 Pflanzen, ihr bester Platz und Quellen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
+- [Alle 284 Pflanzen, ihr bester Platz und Quellen](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzen.md)
 - [Woher die Daten kommen und wie Blattwerk rechnet](https://github.com/jan2web/Blattwerk/blob/main/docs/pflanzendaten.md)
 
 Alle Grenzen sind Startwerte. Welche Werte belegt und welche geschätzt sind, steht dort dabei.

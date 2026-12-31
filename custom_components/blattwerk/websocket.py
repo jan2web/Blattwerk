@@ -15,6 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import care, logic, measuring, phone, plan, reminders, room_logic
 from .const import DOMAIN, LOOKS, SIGNAL_CHANGED
+from .photo import LARGEST, PhotoError
 from .plantbook import PlantbookError
 from .plants import PlantError, PlantManager
 
@@ -97,6 +98,9 @@ def async_register(hass: HomeAssistant) -> None:
         ws_book_disconnect,
         ws_book_search,
         ws_book_plant,
+        ws_photo_options,
+        ws_photo_choose,
+        ws_photo_look,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -119,7 +123,7 @@ def _command(
                 return
             try:
                 result = await func(manager, msg)
-            except (PlantError, PlantbookError) as err:
+            except (PlantError, PlantbookError, PhotoError) as err:
                 connection.send_error(msg["id"], err.reason, "")
             else:
                 connection.send_result(msg["id"], result)
@@ -156,6 +160,7 @@ def ws_subscribe(
             "reminders": [dict(item) for item in manager.reminders.values()],
             "measuring": manager.measuring.as_dict(),
             "book": manager.book.connected,
+            "photo": manager.photo.as_dict(),
             "look": manager.look,
         }
         if data != last:
@@ -449,3 +454,32 @@ async def ws_book_search(manager: PlantManager, msg: dict[str, Any]) -> Any:
 async def ws_book_plant(manager: PlantManager, msg: dict[str, Any]) -> Any:
     """Return a plant of the Open Plantbook."""
     return await manager.book.async_plant(msg["pid"])
+
+
+@_command("photo_options", {})
+async def ws_photo_options(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Return the AIs that can look at photos."""
+    return manager.photo.options()
+
+
+@_command(
+    "photo_choose",
+    {
+        vol.Required("by"): vol.In(("ai", "plantnet", "off")),
+        vol.Optional("entity"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("key"): vol.All(str, vol.Length(min=1, max=200)),
+    },
+)
+async def ws_photo_choose(manager: PlantManager, msg: dict[str, Any]) -> None:
+    """Choose who looks at the photos."""
+    await manager.photo.async_choose(msg["by"], msg.get("entity"), msg.get("key"))
+    manager.async_notify()
+
+
+@_command(
+    "photo_look",
+    {vol.Required("photo"): vol.All(str, vol.Length(min=1, max=LARGEST))},
+)
+async def ws_photo_look(manager: PlantManager, msg: dict[str, Any]) -> Any:
+    """Tell which plant is in a photo."""
+    return await manager.photo.async_look(msg["photo"])

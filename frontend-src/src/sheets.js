@@ -5,11 +5,12 @@ import { askForCompass, hasCompass, needsHttps } from './compass.js';
 import { disc, icon } from './icons.js';
 import { dayAfter, daysUntil, emptyLayout, guessed, joined, layoutOf, outdoorSensor, searchSpecies, spotOf, standOf, standsAt, toggleSpot, turnWindow, uniqueName, windowsOf } from './model.js';
 import { USUAL } from './looks.js';
-import { measuringPicture, pictureOf, pictures, pot } from './pictures.js';
+import { smaller } from './photo.js';
+import { measuringPicture, pictureOf, pictures, pot, thumb } from './pictures.js';
 import { drawing, plan, pointing } from './plan.js';
 
 // How far along a step is, in percent.
-const WAY = { tell: 12, sp: 24, key: 26, found: 28, own: 30, needs: 36, sensor: 42, room: 52, door: 56, windows: 61, facing: 68, compass: 68, heat: 78, place: 88, ready: 100, with: 20, pause: 45, lay: 75 };
+const WAY = { tell: 12, sp: 24, reading: 25, nothing: 25, hit: 27, which: 27, key: 26, found: 28, own: 30, needs: 36, sensor: 42, room: 52, door: 56, windows: 61, facing: 68, compass: 68, heat: 78, place: 88, ready: 100, with: 20, pause: 45, lay: 75 };
 const HEAT_ICONS = { radiators: 'heating', floor: 'floor', both: 'heating', other: 'oven' };
 const NEEDS = [['sun', 'sun'], ['bright', 'window'], ['half', 'cloud'], ['shade', 'leaf']];
 const MIDDLE = 27;
@@ -165,28 +166,163 @@ export const Sheets = (Base) =>
       this._sheet = { step: 'sp', back: [], query: '' };
     }
 
+    // Goes on with a plant of the catalogue, or makes it the new species of a plant.
+    _pick(species) {
+      if (this._sheet.plant) return this._changeSpecies(species);
+      const next = { species: species.id, own: null, watering: species.water, sensor: null };
+      return species.water === 'calendar' ? this._next('room', next) : this._loadSensors(next);
+    }
+
+    _ownPlant(name) {
+      const { own } = this._sheet;
+      const { interval } = this._catalog.watering.dry_well;
+      this._next('own', { species: null, own: (!own?.book && own) || { picture: 'leaves', light: 'half', feed: 4, min: 12, max: 30 }, watering: 'dry_well', interval, name });
+    }
+
+    _askBook(text) {
+      if (this._data.book) this._searchBook(text);
+      else this._next('key', { query: text, id: '', secret: '' });
+    }
+
     _step_sp({ query = '', plant }) {
       const { t } = this;
+      const { by, name } = this._data.photo;
       const hits = searchSpecies(this._catalog.species, query, this.lang);
       const wanted = query.trim();
-      const pick = (species) => {
-        if (plant) return this._changeSpecies(species);
-        const next = { species: species.id, own: null, watering: species.water, sensor: null };
-        return species.water === 'calendar' ? this._next('room', next) : this._loadSensors(next);
-      };
-      const more = !plant && wanted.length > 2;
-      const book = () => (this._data.book ? this._searchBook(wanted) : this._next('key', { id: '', secret: '' }));
-      const own = () => this._next('own', { species: null, own: (!this._sheet.own?.book && this._sheet.own) || { picture: 'leaves', light: 'half', feed: 4, min: 12, max: 30 }, watering: 'dry_well', interval: this._catalog.watering.dry_well.interval, name: wanted });
+      const take = html`${disc('camera')}<span class="x"><b>${t.photoTake}</b><small>${t.photoTakeSub}</small></span>`;
       return {
         title: t.pickPlant,
-        body: html`<div class="stick"><input type="search" placeholder=${t.search} aria-label=${t.search} autocomplete="off" .value=${query} @input=${(e) => this._set({ query: e.target.value })} /></div>
+        body: html`${by === 'off' ? nothing : html`
+            ${by ? html`<label class="take">${take}${this._camera()}</label><p class="who">${t.photoTo(by === 'ai' ? name : t.photoPlantnet)}<button @click=${this._openCamera}>${t.photoChange}</button></p>` : html`<button class="take" ?disabled=${this._busy} @click=${this._openCamera}>${take}</button>`}
+            <div class="or">${t.photoOr}</div>`}
+          <div class="stick"><input type="search" placeholder=${t.search} aria-label=${t.search} autocomplete="off" .value=${query} @input=${(e) => this._set({ query: e.target.value })} /></div>
           <div class="pick tall">
             ${hits.length ? nothing : html`<p class="calm" role="status">${t.noHits}</p>`}
-            ${plant || wanted ? nothing : this._choice(disc('plus'), t.ownAdd, t.ownAddSub, own)}
-            ${repeat(hits, (entry) => entry.id, (entry) => this._choice(pot(pictureOf(entry.id)), entry[this.lang], entry.bot, () => pick(entry)))}
-            ${more ? this._choice(disc('book', 'good'), t.bookSearch, t.bookSearchSub, book) : nothing}
-            ${plant || !wanted ? nothing : this._choice(disc('plus'), t.ownAddNamed(wanted), t.ownAddSub, own)}
+            ${plant || wanted ? nothing : this._choice(disc('plus'), t.ownAdd, t.ownAddSub, () => this._ownPlant(''))}
+            ${repeat(hits, (entry) => entry.id, (entry) => this._choice(thumb(pictureOf(entry.id)), entry[this.lang], entry.bot, () => this._pick(entry)))}
+            ${!plant && wanted.length > 2 ? this._choice(disc('book', 'good'), t.bookSearch, t.bookSearchSub, () => this._askBook(wanted)) : nothing}
+            ${plant || !wanted ? nothing : this._choice(disc('plus'), t.ownAddNamed(wanted), t.ownAddSub, () => this._ownPlant(wanted))}
           </div>`,
+      };
+    }
+
+    // --- Recognising a plant in a photo
+
+    _camera() {
+      return html`<input type="file" accept="image/*" capture="environment" @change=${this._look} />`;
+    }
+
+    _cameraPill(label, main = false) {
+      return html`<label class="pill wide ${main ? 'main' : ''}">${icon('camera')}${label}${this._camera()}</label>`;
+    }
+
+    async _look({ target }) {
+      const [file] = target.files;
+      if (!file) return;
+      const from = this._sheet;
+      // A second photo takes the place of the first one: both lead back to the search.
+      const search = { ...from, step: 'sp', back: from.step === 'sp' ? from.back : from.back.slice(0, -1) };
+      let reading;
+      try {
+        const photo = await smaller(file).catch(() => Promise.reject({ code: 'photo_bad' }));
+        if (this._sheet !== from) return;
+        reading = { ...from, photo, hits: undefined, error: undefined, step: 'reading', back: [...search.back, 'sp'] };
+        this._sheet = reading;
+        const { found: hits, sure } = await this._call('photo_look', { photo: photo.split(',')[1] });
+        // Somebody went back or closed the sheet in the meantime.
+        if (this._sheet !== reading) return;
+        this._sheet = { ...reading, hits, step: !hits.length ? 'nothing' : sure ? 'hit' : 'which' };
+      } catch (error) {
+        if (this._sheet === (reading ?? from)) this._sheet = { ...search, error: this._error(error) };
+      } finally {
+        // Without this some phones do not notice a second photo.
+        target.value = '';
+      }
+    }
+
+    _shot(photo, reading = false) {
+      return html`<div class="shot"><img src=${photo} alt="" />${reading ? html`<i></i>` : nothing}</div>`;
+    }
+
+    _step_reading({ photo }) {
+      const { t } = this;
+      return { title: t.photoReading, body: html`${this._shot(photo, true)}<p role="status">${t.photoReadingSub}</p>` };
+    }
+
+    _nameOf({ id, bot, name }) {
+      return this._species.get(id)?.[this.lang] ?? (name || bot);
+    }
+
+    // One of the plants that it could be. Those without an ID are not in the catalogue.
+    _hit(hit) {
+      const { t } = this;
+      const { plant } = this._sheet;
+      const action = () => (hit.id ? this._pick(this._species.get(hit.id)) : this._ownPlant(this._nameOf(hit)));
+      return this._choice(hit.id ? thumb(pictureOf(hit.id)) : disc('leaf'), this._nameOf(hit), hit.id ? hit.bot : t.photoNew, action, { disabled: Boolean(!hit.id && plant) });
+    }
+
+    _step_hit({ photo, hits: [first, ...others], plant }) {
+      const { t } = this;
+      return {
+        title: t.photoIs(this._nameOf(first)),
+        body: html`<div class="hit">${pot(first.id ? pictureOf(first.id) : 'leaves')}<span class="x"><img class="mine" src=${photo} alt=${t.photoMine} /><span class="sure">${t.photoSure}</span><small>${first.bot}</small></span></div>
+          ${first.id
+            ? this._main(t.photoYes, () => this._pick(this._species.get(first.id)))
+            : html`<p>${plant ? t.photoNewOnly : t.photoNewText}</p>
+              ${plant ? nothing : html`${this._main(t.photoNewGo, () => this._ownPlant(this._nameOf(first)))}${this._second(t.bookSearch, () => this._askBook(first.bot))}`}`}
+          ${others.length ? html`<div class="or">${t.photoOthers}</div><div class="pick">${others.map((hit) => this._hit(hit))}</div>` : nothing}
+          ${this._cameraPill(t.photoAgain)}`,
+      };
+    }
+
+    _step_which({ photo, hits }) {
+      const { t } = this;
+      return {
+        title: hits.length > 1 ? t.photoWhich : t.photoMaybe(this._nameOf(hits[0])),
+        body: html`${this._shot(photo)}<p>${t.photoWhichText}</p>
+          <div class="pick">${hits.map((hit) => this._hit(hit))}</div>
+          ${this._cameraPill(t.photoClose)}
+          ${this._second(t.photoNone(hits.length), () => this._stepBack())}`,
+      };
+    }
+
+    _step_nothing({ photo }) {
+      const { t } = this;
+      return {
+        title: t.photoNothing,
+        body: html`${this._shot(photo)}<p>${t.photoNothingText}</p>${this._cameraPill(t.photoAgain, true)}${this._second(t.photoSearch, () => this._stepBack())}`,
+      };
+    }
+
+    async _openCamera() {
+      await this._do(async () => {
+        const ais = await this._call('photo_options');
+        const { by, entity } = this._data.photo;
+        this._next('camera', { ais, by, entity, key: '' });
+      });
+    }
+
+    _step_camera({ ais, by, entity, key }) {
+      const { t } = this;
+      const connected = this._data.photo.by === 'plantnet';
+      const save = async () => {
+        const same = by === 'plantnet' && connected && !key.trim();
+        const choice = { by, ...(by === 'ai' ? { entity } : {}), ...(by === 'plantnet' ? { key: key.trim() } : {}) };
+        if (same || (await this._do(() => this._call('photo_choose', choice)))) this._stepBack();
+      };
+      const row = (name, title, sub, on, values, disabled) => this._choice(disc(name), title, sub, () => this._set(values), { on, disabled });
+      return {
+        title: t.photoBy,
+        once: t.onceHouse,
+        body: html`<div class="pick">
+            ${ais.length ? ais.map((ai) => row('spark', ai.name, t.photoAi, by === 'ai' && entity === ai.entity, { by: 'ai', entity: ai.entity })) : row('spark', t.photoAi, t.photoNoAi, false, {}, true)}
+            ${row('leaf', t.photoPlantnet, t.photoPlantnetSub, by === 'plantnet', { by: 'plantnet' })}
+            ${row('close', t.photoOff, t.photoOffSub, by === 'off', { by: 'off' })}
+          </div>
+          ${by === 'plantnet' ? html`<label class="field"><b>${t.photoKey}</b><input type="password" autocomplete="off" maxlength="200" placeholder=${connected ? t.photoKeySaved : ''} .value=${key} @input=${(e) => this._set({ key: e.target.value })} /></label>
+            <p>${t.photoKeyText} <a href="https://my.plantnet.org" target="_blank" rel="noreferrer">my.plantnet.org</a></p>` : nothing}
+          ${t.photoNetText[by] ? html`<div class="note">${disc('lock')}<span class="x"><b>${t.photoNet}</b><small>${t.photoNetText[by]} ${t.photoNetAlways}</small></span></div>` : nothing}
+          ${this._main(t.save, save, !by || (by === 'plantnet' && !connected && !key.trim()))}`,
       };
     }
 

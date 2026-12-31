@@ -1,15 +1,15 @@
 {
   "domain": "blattwerk",
   "name": "Blattwerk",
-  "after_dependencies": ["automation", "mobile_app"],
+  "after_dependencies": ["ai_task", "automation", "mobile_app"],
   "codeowners": ["@jan2web"],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "dependencies": ["frontend", "http", "image_upload", "panel_custom", "websocket_api"],
   "documentation": "https://github.com/jan2web/Blattwerk",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/jan2web/Blattwerk/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0-beta.5"
+  "version": "0.1.0-beta.6"
 }

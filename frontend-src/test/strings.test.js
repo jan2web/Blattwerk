@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { drawings } from '../src/drawings.js';
 import { pictureOf, pictures } from '../src/pictures.js';
 import { languages, strings } from '../src/strings.js';
 
@@ -26,8 +27,8 @@ test('every spot, heating and way of cutting has a text', () => {
 });
 
 test('every refusal of the server has a text', () => {
-  const reasons = new Set([...python('plants').matchAll(/PlantError\("(\w+)"\)/g), ...python('plantbook').matchAll(/"(book_\w+)"/g)].map(([, reason]) => reason));
-  assert.ok(reasons.size > 13);
+  const reasons = new Set([...python('plants').matchAll(/PlantError\("(\w+)"\)/g), ...python('plantbook').matchAll(/"(book_\w+)"/g), ...python('photo').matchAll(/"(photo_\w+)"/g)].map(([, reason]) => reason));
+  assert.ok(reasons.size > 19);
   for (const t of Object.values(languages)) for (const reason of reasons) assert.ok(t.errors[reason], reason);
 });
 
@@ -43,8 +44,20 @@ test('every value of the catalogue has a text in the care guide', () => {
   const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
   for (const t of Object.values(languages)) {
     for (const { id, water, light, air, mix, pets, prune } of catalog) {
-      const texts = [t.guideWaterText[water], t.guideLightText[light], t.airIdeal[air], t.guideAirText[air], t.guideMix[mix], t.pet[pets ?? 'unknown'], t.guidePruneText[prune], t.needs[light], pictures.includes(pictureOf(id))];
+      const texts = [t.guideWaterText[water], t.guideLightText[light], t.airIdeal[air], t.guideAirText[air], t.guideMix[mix], t.pet[pets ?? 'unknown'], t.guidePruneText[prune], t.needs[light], drawings[pictureOf(id)]];
       assert.ok(texts.every(Boolean), id);
     }
+  }
+});
+
+test('there are 100 drawings, and each one is whole', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../../custom_components/blattwerk/catalog.json', import.meta.url)));
+  const known = new Set(catalog.map(({ id }) => id));
+  assert.equal(Object.keys(drawings).length, 100);
+  for (const [id, { up, over }] of Object.entries(drawings)) {
+    assert.ok(known.has(id), id);
+    const picture = (up?.() ?? '') + (over?.() ?? '');
+    assert.ok(picture.length > 200 && !/NaN|undefined|null|\[object/.test(picture), id);
+    assert.equal(picture.split('<g').length, picture.split('</g>').length, id);
   }
 });
